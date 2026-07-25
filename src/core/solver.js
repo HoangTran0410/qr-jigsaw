@@ -1,0 +1,210 @@
+import { applyTransform, detectModuleSize, detectGeometry, candidateOffsets, latticePhase } from './geometry.js';
+import { buildTemplate, readFormat } from './template.js';
+import { decodeQR } from './decoder.js';
+
+// Ghép mảnh: lọc ứng viên bằng khuôn QR + pha lưới, rồi tìm kiếm quay lui.
+
+/* ---------- step 5: per-tile placement candidates ---------- */
+export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance = 0 } = {}) {
+  const out = [];
+  const boundary = new Set(offsets); boundary.add(W);
+  // ảnh tích phân của mặt nạ khuôn: đếm số điểm "đã biết" trong một ô cửa sổ ở O(1)
+  const ii = new Int32Array((W + 1) * (W + 1));
+  for (let y = 0; y < W; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < W; x++) {
+      rowSum += tpl.mskPix[y * W + x];
+      ii[(y + 1) * (W + 1) + x + 1] = ii[y * (W + 1) + x + 1] + rowSum;
+    }
+  }
+  const knownIn = (x, y, w, h) =>
+    ii[(y + h) * (W + 1) + x + w] - ii[y * (W + 1) + x + w] - ii[(y + h) * (W + 1) + x] + ii[y * (W + 1) + x];
+  for (const tile of tiles) {
+    const list = [];
+    const tMax = allowMirror ? 8 : 4;
+    for (let t = 0; t < tMax; t++) {
+      const v = applyTransform(tile.bits, tile.w, tile.h, t);
+      const allow = Math.floor(tolerance * v.w * v.h);
+      const mSize = tpl.moduleSize;
+      const phX = latticePhase(v.bits, v.w, v.h, mSize, 1);
+      const phY = latticePhase(v.bits, v.w, v.h, mSize, 0);
+      for (const y of offsets) {
+        if (y + v.h > W || !boundary.has(y + v.h)) continue;
+        if (phY >= 0 && phY !== ((mSize - (y % mSize)) % mSize)) continue;
+        for (const x of offsets) {
+          if (x + v.w > W || !boundary.has(x + v.w)) continue;
+          if (phX >= 0 && phX !== ((mSize - (x % mSize)) % mSize)) continue;
+          const known = knownIn(x, y, v.w, v.h);
+          if (known === 0) { list.push({ t, x, y, w: v.w, h: v.h, bits: v.bits, bad: 0, seen: 0 }); continue; }
+          let bad = 0, seen = 0, ok = true;
+          for (let ty = 0; ty < v.h && ok; ty++) {
+            const gRow = (y + ty) * W + x, tRow = ty * v.w;
+            for (let tx = 0; tx < v.w; tx++) {
+              const gi = gRow + tx;
+              if (!tpl.mskPix[gi]) continue;
+              seen++;
+              if (tpl.tplPix[gi] !== v.bits[tRow + tx]) { if (++bad > allow) { ok = false; break; } }
+            }
+          }
+          if (ok) list.push({ t, x, y, w: v.w, h: v.h, bits: v.bits, bad, seen });
+        }
+      }
+    }
+    out.push({ tile, list });
+  }
+  return out;
+}
+
+/* ---------- step 6: exact cover + module-uniformity search ---------- */
+export function search(cands, W, moduleSize, opts = {}) {
+  const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
+          onSolution = null, onStage = null } = opts;
+  const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
+  const modsPerSide = W / moduleSize;
+  const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
+  const placed = new Array(cands.length).fill(null);
+  const rects = [];
+  const solutions = [];
+  let nodes = 0, exhausted = true, stop = false, backtracks = 0, timedOut = false;
+
+  const rec = ev => { if (trace && trace.length < traceCap) trace.push(ev); };
+  const overlaps = c => rects.some(r =>
+    c.x < r.x + r.w && r.x < c.x + c.w && c.y < r.y + r.h && r.y < c.y + c.h);
+
+  function commit(c) {
+    const undo = [];
+    for (let ty = 0; ty < c.h; ty++) {
+      const my = ((c.y + ty) / moduleSize) | 0, tRow = ty * c.w;
+      for (let tx = 0; tx < c.w; tx++) {
+        const mi = my * modsPerSide + (((c.x + tx) / moduleSize) | 0);
+        const v = c.bits[tRow + tx], cur = modVal[mi];
+        if (cur === -1) { modVal[mi] = v; undo.push(mi); }
+        else if (cur !== v) { for (const u of undo) modVal[u] = -1; return null; }
+      }
+    }
+    return undo;
+  }
+
+  function recurse(depth) {
+    if (stop || solutions.length >= maxSolutions) return;
+    if (++nodes > maxNodes) { exhausted = false; stop = true; return; }
+    if (nodes % 4096 === 0) {
+      if (Date.now() > deadline) { exhausted = false; timedOut = true; stop = true; return; }
+      if (onStage) onStage({ phase: "search", nodes, found: solutions.length });
+    }
+    if (depth === cands.length) {
+      const sol = placed.map((c, i) => ({ name: cands[i].tile.name, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h }));
+      solutions.push(sol);
+      rec({ k: "sol", n: solutions.length });
+      if (onSolution && onSolution(sol) === "stop") stop = true;
+      return;
+    }
+    let pick = -1, best = Infinity, bestList = null;
+    for (let i = 0; i < cands.length; i++) {
+      if (placed[i]) continue;
+      const list = cands[i].list, free = [];
+      let over = false;
+      for (let k = 0; k < list.length; k++) {
+        if (overlaps(list[k])) continue;
+        free.push(list[k]);
+        if (free.length >= best) { over = true; break; }
+      }
+      if (over) continue;
+      best = free.length; pick = i; bestList = free;
+      if (best === 0) break;
+    }
+    if (pick < 0 || best === 0) { if (pick >= 0) rec({ k: "dead", i: pick, d: depth }); return; }
+    for (const c of bestList) {
+      const undo = commit(c);
+      if (!undo) { rec({ k: "clash", i: pick, t: c.t, x: c.x, y: c.y, d: depth }); continue; }
+      placed[pick] = c; rects.push(c);
+      rec({ k: "put", i: pick, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
+      recurse(depth + 1);
+      rects.pop(); placed[pick] = null;
+      for (const u of undo) modVal[u] = -1;
+      if (stop || solutions.length >= maxSolutions || nodes > maxNodes) return;
+      backtracks++;
+      rec({ k: "back", i: pick, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
+    }
+  }
+  recurse(0);
+  return { solutions, nodes, exhausted, backtracks, timedOut };
+}
+
+/* ---------- step 7: assemble to module matrix ---------- */
+export function assemble(solution, cands, W, moduleSize) {
+  const px = new Uint8Array(W * W);
+  const byName = new Map();
+  for (const c of cands) byName.set(c.tile.name, c.tile);
+  for (const p of solution) {
+    const src = byName.get(p.name);
+    const v = applyTransform(src.bits, src.w, src.h, p.t);
+    for (let ty = 0; ty < v.h; ty++) {
+      const g = (p.y + ty) * W + p.x, tRow = ty * v.w;
+      for (let tx = 0; tx < v.w; tx++) px[g + tx] = v.bits[tRow + tx];
+    }
+  }
+  const M = W / moduleSize;
+  const mods = new Uint8Array(M * M);
+  const half = (moduleSize / 2) | 0;
+  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++)
+    mods[r * M + c] = px[(r * moduleSize + half) * W + c * moduleSize + half];
+  return { px, mods, M };
+}
+
+/* ---------- orchestration ---------- */
+export function solve(tiles, opts = {}) {
+  const log = opts.log || (() => { });
+  const moduleSize = opts.moduleSize || detectModuleSize(tiles);
+  log(`Cỡ module: ${moduleSize} px`);
+  const geo = detectGeometry(tiles, moduleSize, opts.preferQuiet);
+  log(`Ảnh gốc: ${geo.W}×${geo.W} px = ${geo.total} module mỗi cạnh`);
+  if (opts.onStage) opts.onStage({ phase: "geometry", W: geo.W, moduleSize, total: geo.total });
+
+  const seamNote = [];
+  const tried = [];
+  for (const opt of geo.options) {
+    log(`Thử QR version ${opt.version} (${opt.size} module) + viền trắng ${opt.quiet} module`);
+    const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
+    const offsets = candidateOffsets(tiles, geo.W);
+    if (!seamNote.length) {
+      const aligned = offsets.filter(o => o > 0 && o % moduleSize === 0).length;
+      seamNote.push(aligned);
+    }
+    log(`  ${offsets.length} vị trí cắt khả dĩ, khuôn cố định phủ ${(tpl.knownRatio * 100).toFixed(1)}% ảnh`);
+    const cands = findCandidates(tiles, tpl, geo.W, offsets, opts);
+    const counts = cands.map(c => c.list.length);
+    const candCounts = counts.slice();
+    log(`  Ứng viên mỗi mảnh: ${counts.join(", ")}`);
+    if (counts.some(c => c === 0)) { tried.push({ opt, reason: "có mảnh không khớp khuôn" }); continue; }
+    const seenKeys = new Set(); const built = [];
+    const trace = opts.trace ? [] : null;
+    const onSolution = sol => {
+      const a = assemble(sol, cands, geo.W, moduleSize);
+      const key = a.mods.join("");
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size) };
+      try { const d = decodeQR(a.mods, a.M, opt.quiet); item.decoded = d.text; item.errors = d.errors; }
+      catch (e) { item.decoded = null; item.errors = Infinity; }
+      built.push(item);
+      if (item.errors === 0) return "stop";
+    };
+    const res = search(cands, geo.W, moduleSize,
+      Object.assign({}, opts, { trace, onSolution, onStage: opts.onStage }));
+    log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
+        + (res.timedOut ? " (hết thời gian cho phép)" : ""));
+    if (!built.length) { tried.push({ opt, reason: "không ghép kín được" }); continue; }
+    built.sort((x, y) => (x.errors - y.errors) || (y.format.score - x.format.score));
+    const clean = built.filter(b => b.errors === 0).length;
+    const readable = built.filter(b => b.decoded !== null).length;
+    log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} không cần sửa lỗi`);
+    const usable = built.filter(b => b.decoded !== null);
+    if (usable.length) { built.length = 0; built.push(...usable); }
+    return { moduleSize, W: geo.W, alignedOffsets: seamNote[0], version: opt.version, quiet: opt.quiet,
+             size: opt.size, results: built, nodes: res.nodes, backtracks: res.backtracks,
+             exhausted: res.exhausted, timedOut: res.timedOut, trace, candCounts };
+  }
+  throw new Error("Không ghép được. " + tried.map(t => `v${t.opt.version}/q${t.opt.quiet}: ${t.reason}`).join("; "));
+}
+

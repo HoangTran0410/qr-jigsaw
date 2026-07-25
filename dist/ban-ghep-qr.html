@@ -1,0 +1,2014 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bàn ghép QR — tạo, cắt và ghép lại mã QR</title>
+<style>
+:root{
+  --paper:#E2E6E0;
+  --panel:#FAFBF8;
+  --ink:#14181A;
+  --ink2:#5C6660;
+  --rule:#C2C9C0;
+  --spot:#CE3B2C;
+  --good:#1D6A4F;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--paper);
+  background-image:
+    linear-gradient(to right, rgba(20,24,26,.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20,24,26,.045) 1px, transparent 1px);
+  background-size:18px 18px;
+  color:var(--ink);
+  font-family:var(--mono);
+  font-size:13px;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--spot)}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 72px}
+
+/* ---- masthead ---- */
+header{border-bottom:2px solid var(--ink);padding-bottom:14px;margin-bottom:26px}
+.eyebrow{
+  font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:var(--spot);
+  display:flex;gap:10px;align-items:center
+}
+.eyebrow::after{content:"";flex:1;height:1px;background:var(--rule)}
+h1{
+  font-family:var(--serif);font-weight:400;font-size:clamp(30px,5vw,46px);
+  letter-spacing:-.02em;margin:.18em 0 .1em
+}
+.lede{font-family:var(--serif);font-size:15px;color:var(--ink2);max-width:62ch;margin:0}
+
+/* ---- layout ---- */
+.cols{display:grid;grid-template-columns:minmax(0,360px) minmax(0,1fr);gap:26px;align-items:start}
+@media (max-width:900px){.cols{grid-template-columns:1fr}}
+
+.panel{background:var(--panel);border:1px solid var(--rule);padding:16px}
+.panel + .panel{margin-top:18px}
+.panel h2{
+  font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink2);
+  margin:0 0 12px;font-weight:600;display:flex;justify-content:space-between;gap:8px
+}
+.panel h2 span{color:var(--spot)}
+
+/* ---- intake ---- */
+#drop{
+  border:1.5px dashed var(--rule);background:transparent;padding:26px 14px;text-align:center;
+  cursor:pointer;transition:border-color .15s, background .15s
+}
+#drop:hover,#drop.hot{border-color:var(--spot);background:rgba(206,59,44,.05)}
+#drop strong{display:block;font-family:var(--serif);font-size:17px;font-weight:400;margin-bottom:3px}
+#drop em{font-style:normal;color:var(--ink2);font-size:11.5px}
+#thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:7px;margin-top:12px}
+.th{position:relative;border:1px solid var(--rule);background:#fff;aspect-ratio:1;overflow:hidden}
+.th canvas{width:100%;height:100%;display:block;image-rendering:pixelated}
+.th b{
+  position:absolute;left:0;bottom:0;background:var(--ink);color:var(--panel);
+  font-size:8.5px;padding:0 3px;font-weight:500;letter-spacing:.04em
+}
+.th.solved{border-color:var(--good)}
+.th.solved b{background:var(--good)}
+
+/* ---- controls ---- */
+.field{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dotted var(--rule)}
+.field:last-of-type{border-bottom:0}
+.field label{color:var(--ink2);font-size:11.5px}
+.field input[type=number],.field select{
+  font-family:var(--mono);font-size:12px;border:1px solid var(--rule);background:#fff;
+  color:var(--ink);padding:3px 6px;width:86px
+}
+.field input[type=checkbox]{accent-color:var(--spot);width:15px;height:15px}
+button{
+  font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+  border:1.5px solid var(--ink);background:var(--ink);color:var(--panel);
+  padding:10px 14px;cursor:pointer;width:100%;margin-top:14px;transition:background .15s,color .15s
+}
+button:hover:not(:disabled){background:var(--spot);border-color:var(--spot)}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.ghost{background:transparent;color:var(--ink);margin-top:8px}
+button.ghost:hover:not(:disabled){background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row2 button{margin-top:8px}
+
+/* ---- log ---- */
+#log{font-size:11px;line-height:1.7;max-height:230px;overflow:auto;color:var(--ink2);margin:0;white-space:pre-wrap;word-break:break-word}
+#log .step::before{content:"› ";color:var(--spot)}
+#log .err{color:var(--spot)}
+#log .ok{color:var(--good)}
+
+/* ---- board ---- */
+.board{position:relative;padding:26px}
+.board::before,.board::after,.frame::before,.frame::after{
+  content:"";position:absolute;width:16px;height:16px;border:1.5px solid var(--spot);pointer-events:none
+}
+.board::before{top:6px;left:6px;border-right:0;border-bottom:0}
+.board::after{top:6px;right:6px;border-left:0;border-bottom:0}
+.frame::before{bottom:6px;left:6px;border-right:0;border-top:0}
+.frame::after{bottom:6px;right:6px;border-left:0;border-top:0}
+.frame{position:absolute;inset:0;pointer-events:none}
+#stage{width:100%;aspect-ratio:1;background:
+   repeating-conic-gradient(#EFF1EC 0% 25%, #E6E9E3 0% 50%) 0 0/16px 16px;
+   display:flex;align-items:center;justify-content:center;border:1px solid var(--rule)}
+#stage canvas{max-width:100%;max-height:100%;image-rendering:pixelated;display:block}
+#stage .empty{font-family:var(--serif);color:var(--ink2);font-size:15px;padding:20px;text-align:center}
+
+/* ---- readout ---- */
+.readout{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.readout div{background:var(--panel);padding:8px 10px}
+.readout dt{font-size:9.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--ink2);margin:0}
+.readout dd{margin:2px 0 0;font-size:15px;font-family:var(--serif)}
+#payload{
+  width:100%;min-height:120px;font-family:var(--mono);font-size:12px;border:1px solid var(--rule);
+  background:#fff;color:var(--ink);padding:10px;resize:vertical;white-space:pre;overflow:auto
+}
+.pager{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:10px;font-size:11px;color:var(--ink2)}
+.pager button{width:auto;margin:0;padding:5px 10px;font-size:10px}
+.note{font-family:var(--serif);font-size:13px;color:var(--ink2);margin:10px 0 0}
+.tag{display:inline-block;border:1px solid var(--rule);padding:0 5px;font-size:10px;letter-spacing:.06em;color:var(--ink2)}
+.tag.bad{border-color:var(--spot);color:var(--spot)}
+.tag.good{border-color:var(--good);color:var(--good)}
+table{width:100%;border-collapse:collapse;font-size:11px;margin-top:4px}
+th,td{text-align:left;padding:3px 6px;border-bottom:1px dotted var(--rule)}
+th{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink2);font-weight:600}
+td.t{color:var(--spot)}
+footer{margin-top:34px;padding-top:14px;border-top:1px solid var(--rule);font-family:var(--serif);font-size:13px;color:var(--ink2)}
+
+.forge .fgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+@media (max-width:820px){.forge .fgrid{grid-template-columns:1fr}}
+.flab{font-size:9.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--ink2);margin:0 0 5px;font-weight:600}
+.forge textarea{width:100%;font-family:var(--mono);font-size:12px;border:1px solid var(--rule);background:#fff;color:var(--ink);padding:8px;resize:vertical;margin-bottom:6px}
+.forge .field select,.forge .field input[type=number]{width:118px}
+.forge .field select{font-family:var(--mono);font-size:12px;border:1px solid var(--rule);background:#fff;color:var(--ink);padding:3px 6px}
+.hint{font-family:var(--serif);font-size:12.5px;color:var(--ink2);margin:12px 0 0}
+.frow{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.frow button{width:auto;margin:0;flex:0 0 auto}
+button.mini{width:auto;margin:0;padding:2px 9px;font-size:9.5px;background:transparent;color:var(--ink2);border:1px solid var(--rule)}
+button.mini:hover{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.gsplit{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;margin-top:16px;padding-top:14px;border-top:1px dotted var(--rule)}
+@media (max-width:820px){.gsplit{grid-template-columns:1fr}}
+.gwhole canvas{width:154px;max-width:100%;image-rendering:pixelated;border:1px solid var(--rule);background:#fff;display:block}
+#gthumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px}
+.forge{margin-bottom:18px}
+
+.status{font-family:var(--serif);font-size:13px;color:var(--spot);margin:10px 0 0}
+#vizstage{background:#E8EBE6;border:1px solid var(--rule);display:flex;align-items:center;justify-content:center;padding:10px}
+#vizstage canvas{max-width:100%;image-rendering:pixelated;display:block}
+#vizrange{width:100%;accent-color:var(--spot);margin-top:10px}
+#vizspeed{font-family:var(--mono);font-size:10px;border:1px solid var(--rule);background:transparent;color:var(--ink2);padding:4px 6px;margin-left:6px}
+#vizinfo{max-width:62%}
+
+/* ---- tab: chỉ dùng ở màn hình hẹp ---- */
+.tabbar{display:none;gap:0;margin:0 0 18px;border:1px solid var(--rule);background:var(--panel)}
+.tabbar button{flex:1;margin:0;width:auto;background:transparent;color:var(--ink2);border:0;
+  border-bottom:2px solid transparent;padding:11px 8px;font-size:10.5px;letter-spacing:.16em}
+.tabbar button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--spot);background:transparent}
+.tabbar button:hover{background:rgba(206,59,44,.06);color:var(--ink)}
+@media (max-width:820px){
+  .tabbar{display:flex}
+  body[data-pane="forge"] #pane-solve{display:none}
+  body[data-pane="solve"] #pane-forge{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+</style>
+</head>
+<body data-pane="solve">
+<div class="wrap">
+<header>
+  <p class="eyebrow">Công cụ giải đố · ảnh tĩnh · chạy hoàn toàn trong trình duyệt</p>
+  <h1>Bàn ghép QR</h1>
+  <p class="lede">Tạo một mã QR, cắt nhỏ, xoay và lật ngẫu nhiên — rồi ghép ngược lại. Trang tự suy ra cỡ module và phiên bản QR, dùng các hoa văn cố định của chuẩn QR làm khuôn để đặt từng mảnh, và tự giải mã kết quả bằng bộ đọc Reed–Solomon viết sẵn trong trang.</p>
+</header>
+
+<nav class="tabbar" role="tablist" aria-label="Chuyển khu vực">
+  <button role="tab" data-pane="forge" aria-selected="false">Tạo đề</button>
+  <button role="tab" data-pane="solve" aria-selected="true">Giải đề</button>
+</nav>
+
+<div id="pane-forge">
+<section class="panel forge" id="forge">
+  <h2>Xưởng tạo đề <span><span id="forgestate"></span> <button id="gtoggle" class="mini">ẩn</button></span></h2>
+  <div id="fbody">
+  <div class="fgrid">
+    <div class="fcol">
+      <label class="flab" for="gtext">Nội dung mã hoá</label>
+      <textarea id="gtext" rows="3">TTHL-A05{ghep_manh_qr}</textarea>
+      <div class="field"><label for="gec">Mức sửa lỗi</label>
+        <select id="gec"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
+      <div class="field"><label for="gver">Version</label>
+        <select id="gver"><option value="0">tự động</option></select></div>
+      <div class="field"><label for="gmask">Mặt nạ</label>
+        <select id="gmask"><option value="-1">tự động</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></div>
+    </div>
+    <div class="fcol">
+      <div class="field"><label for="gmodule">Cỡ module (px)</label><input id="gmodule" type="number" min="1" max="12" value="3"></div>
+      <div class="field"><label for="gquiet">Viền trắng (module)</label><input id="gquiet" type="number" min="0" max="8" value="4"></div>
+      <div class="field"><label for="grows">Số hàng</label><input id="grows" type="number" min="1" max="8" value="4"></div>
+      <div class="field"><label for="gcols">Số cột</label><input id="gcols" type="number" min="1" max="8" value="4"></div>
+    </div>
+    <div class="fcol">
+      <div class="field"><label for="gcut">Kiểu cắt</label>
+        <select id="gcut">
+          <option value="safe" selected>lệch biên module</option>
+          <option value="random">ngẫu nhiên tự do</option>
+          <option value="even">chia đều</option>
+        </select></div>
+      <div class="field"><label for="gxform">Biến đổi mảnh</label>
+        <select id="gxform">
+          <option value="8" selected>xoay + lật</option>
+          <option value="4">chỉ xoay</option>
+          <option value="1">giữ nguyên</option>
+        </select></div>
+      <div class="field"><label for="gshuffle">Xáo thứ tự mảnh</label><input id="gshuffle" type="checkbox" checked></div>
+      <p class="hint" id="ghint">Kiểu cắt “lệch biên module” đảm bảo mọi đường cắt đi xuyên qua module, nhờ đó bài luôn có lời giải duy nhất.</p>
+    </div>
+  </div>
+  <div class="frow">
+    <button id="gmake">Tạo &amp; cắt</button>
+    <button id="grandom" class="ghost">Ngẫu nhiên toàn bộ</button>
+    <button id="gfeed" class="ghost" disabled>Đưa vào bàn ghép</button>
+    <button id="gzip" class="ghost" disabled>Tải ZIP các mảnh</button>
+    <button id="gwhole" class="ghost" disabled>Tải QR gốc</button>
+  </div>
+  <div id="gpreview" hidden>
+    <div class="gsplit">
+      <div><p class="flab">Mã gốc</p><div class="gwhole" id="gwholebox"></div></div>
+      <div><p class="flab">Các mảnh đã cắt <span id="gcount"></span></p><div id="gthumbs"></div></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+</div>
+
+<div id="pane-solve">
+<div class="cols">
+<!-- ================= LEFT RAIL ================= -->
+<div>
+  <section class="panel">
+    <h2>Mảnh ghép <span id="count">0</span></h2>
+    <div id="drop" tabindex="0" role="button" aria-label="Chọn hoặc thả các mảnh ảnh">
+      <strong>Thả các mảnh vào đây</strong>
+      <em>hoặc bấm để chọn · PNG, GIF, BMP, JPG</em>
+    </div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <div id="thumbs"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Tham số</h2>
+    <div class="field"><label for="mod">Cỡ module (px)</label><input id="mod" type="number" min="0" value="0" placeholder="tự động"></div>
+    <div class="field"><label for="quiet">Viền trắng (module)</label><input id="quiet" type="number" min="-1" value="-1" placeholder="tự động"></div>
+    <div class="field"><label for="mirror">Cho phép mảnh bị lật</label><input id="mirror" type="checkbox" checked></div>
+    <div class="field"><label for="tol">Sai số cho phép (%)</label><input id="tol" type="number" min="0" max="20" step="0.5" value="0"></div>
+    <div class="field"><label for="cap">Số lời giải tối đa</label><input id="cap" type="number" min="1" max="50000" value="2000"></div>
+    <div class="field"><label for="tmo">Hạn giờ (giây)</label><input id="tmo" type="number" min="0" max="600" value="20"></div>
+    <div class="field"><label for="viz">Ghi diễn tiến để xem lại</label><input id="viz" type="checkbox"></div>
+    <button id="run" disabled>Ghép lại</button>
+    <button id="cancel" class="ghost" hidden>Dừng</button>
+    <p class="status" id="status" hidden></p>
+    <button id="clear" class="ghost">Xoá hết</button>
+  </section>
+
+  <section class="panel">
+    <h2>Nhật ký</h2>
+    <pre id="log">Chưa có mảnh nào.</pre>
+  </section>
+</div>
+
+<!-- ================= RIGHT ================= -->
+<div>
+  <section class="panel board">
+    <div class="frame"></div>
+    <h2>Kết quả <span id="badge"></span></h2>
+    <div id="stage"><p class="empty">Kết quả ghép sẽ hiện ở đây.</p></div>
+    <div class="pager">
+      <span id="pageinfo"></span>
+      <span>
+        <button id="prev" class="ghost" hidden>‹ trước</button>
+        <button id="next" class="ghost" hidden>sau ›</button>
+        <button id="seams" class="ghost" hidden>Hiện đường cắt</button>
+      </span>
+    </div>
+    <div class="row2">
+      <button id="dlpng" class="ghost" disabled>Tải PNG</button>
+      <button id="dlsvg" class="ghost" disabled>Tải SVG</button>
+    </div>
+  </section>
+
+  <section class="panel" id="vizpanel" hidden>
+    <h2>Diễn tiến ghép <span id="vizstate"></span></h2>
+    <div id="vizstage"></div>
+    <input id="vizrange" type="range" min="0" max="0" value="0">
+    <div class="pager">
+      <span id="vizinfo"></span>
+      <span>
+        <button id="vizplay" class="ghost">Phát</button>
+        <select id="vizspeed"><option value="1">chậm</option><option value="6" selected>vừa</option><option value="30">nhanh</option></select>
+      </span>
+    </div>
+    <p class="note" id="viznote"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Thông số mã</h2>
+    <dl class="readout" id="readout">
+      <div><dt>Phiên bản</dt><dd id="r-ver">—</dd></div>
+      <div><dt>Cỡ module</dt><dd id="r-mod">—</dd></div>
+      <div><dt>Số module</dt><dd id="r-size">—</dd></div>
+      <div><dt>Mức sửa lỗi</dt><dd id="r-ec">—</dd></div>
+      <div><dt>Mặt nạ</dt><dd id="r-mask">—</dd></div>
+      <div><dt>Format info</dt><dd id="r-fmt">—</dd></div>
+      <div><dt>Ô phải sửa lỗi</dt><dd id="r-err">—</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Nội dung giải mã <span id="decstate"></span></h2>
+    <textarea id="payload" readonly placeholder="Nội dung của mã sẽ hiện ở đây sau khi ghép."></textarea>
+    <p class="note" id="decnote"></p>
+  </section>
+
+  <section class="panel" id="mappanel" hidden>
+    <h2>Bản đồ ghép</h2>
+    <table id="maptable"><thead><tr><th>Mảnh</th><th>Cột, hàng</th><th>Toạ độ px</th><th>Phép biến đổi</th></tr></thead><tbody></tbody></table>
+  </section>
+</div>
+</div>
+
+</div>
+</div>
+
+<footer>
+Cách hoạt động: tổng diện tích các mảnh cho ra cạnh ảnh gốc; độ dài các đoạn đen/trắng cho ra cỡ module; từ đó suy ra phiên bản QR. Ba ô định vị, các ô căn chỉnh, hàng cột timing và viền trắng tạo thành một khuôn cố định — mỗi mảnh chỉ khớp khuôn ở vài vị trí. Ràng buộc quyết định là <em>mỗi module phải đồng nhất</em>: khi đường cắt rơi vào giữa một module, hai mảnh kề nhau buộc phải có cùng màu ở đó. Cuối cùng, format info của QR được dùng để loại các cách ghép còn sót.
+</footer>
+</div>
+<script id="qr-core" type="text/plain">
+/* ===== src/core/tables.js ===== */
+// Bảng tra cứu và số học GF(256) dùng chung cho mã hoá, giải mã và ghép mảnh.
+
+const ALIGN_TABLE = ["", "",
+  "6 18", "6 22", "6 26", "6 30", "6 34",
+  "6 22 38", "6 24 42", "6 26 46", "6 28 50", "6 30 54", "6 32 58", "6 34 62",
+  "6 26 46 66", "6 26 48 70", "6 26 50 74", "6 30 54 78", "6 30 56 82", "6 30 58 86", "6 34 62 90",
+  "6 28 50 72 94", "6 26 50 74 98", "6 30 54 78 102", "6 28 54 80 106", "6 32 58 84 110", "6 30 58 86 114", "6 34 62 90 118",
+  "6 26 50 74 98 122", "6 30 54 78 102 126", "6 26 52 78 104 130", "6 30 56 82 108 134", "6 34 60 86 112 138", "6 30 58 86 114 142", "6 34 62 90 118 146",
+  "6 30 54 78 102 126 150", "6 24 50 76 102 128 154", "6 28 54 80 106 132 158", "6 32 58 84 110 136 162", "6 26 54 82 110 138 166", "6 30 58 86 114 142 170"
+];
+
+const TRANSFORM_NAMES = ["gốc", "xoay 90°", "xoay 180°", "xoay 270°",
+  "lật + 0°", "lật + 90°", "lật + 180°", "lật + 270°"];
+
+const RS_PARAMS = {
+  L: "7,1,19,0,0 10,1,34,0,0 15,1,55,0,0 20,1,80,0,0 26,1,108,0,0 18,2,68,0,0 20,2,78,0,0 24,2,97,0,0 30,2,116,0,0 18,2,68,2,69 20,4,81,0,0 24,2,92,2,93 26,4,107,0,0 30,3,115,1,116 22,5,87,1,88 24,5,98,1,99 28,1,107,5,108 30,5,120,1,121 28,3,113,4,114 28,3,107,5,108 28,4,116,4,117 28,2,111,7,112 30,4,121,5,122 30,6,117,4,118 26,8,106,4,107 28,10,114,2,115 30,8,122,4,123 30,3,117,10,118 30,7,116,7,117 30,5,115,10,116 30,13,115,3,116 30,17,115,0,0 30,17,115,1,116 30,13,115,6,116 30,12,121,7,122 30,6,121,14,122 30,17,122,4,123 30,4,122,18,123 30,20,117,4,118 30,19,118,6,119",
+  M: "10,1,16,0,0 16,1,28,0,0 26,1,44,0,0 18,2,32,0,0 24,2,43,0,0 16,4,27,0,0 18,4,31,0,0 22,2,38,2,39 22,3,36,2,37 26,4,43,1,44 30,1,50,4,51 22,6,36,2,37 22,8,37,1,38 24,4,40,5,41 24,5,41,5,42 28,7,45,3,46 28,10,46,1,47 26,9,43,4,44 26,3,44,11,45 26,3,41,13,42 26,17,42,0,0 28,17,46,0,0 28,4,47,14,48 28,6,45,14,46 28,8,47,13,48 28,19,46,4,47 28,22,45,3,46 28,3,45,23,46 28,21,45,7,46 28,19,47,10,48 28,2,46,29,47 28,10,46,23,47 28,14,46,21,47 28,14,46,23,47 28,12,47,26,48 28,6,47,34,48 28,29,46,14,47 28,13,46,32,47 28,40,47,7,48 28,18,47,31,48",
+  Q: "13,1,13,0,0 22,1,22,0,0 18,2,17,0,0 26,2,24,0,0 18,2,15,2,16 24,4,19,0,0 18,2,14,4,15 22,4,18,2,19 20,4,16,4,17 24,6,19,2,20 28,4,22,4,23 26,4,20,6,21 24,8,20,4,21 20,11,16,5,17 30,5,24,7,25 24,15,19,2,20 28,1,22,15,23 28,17,22,1,23 26,17,21,4,22 30,15,24,5,25 28,17,22,6,23 30,7,24,16,25 30,11,24,14,25 30,11,24,16,25 30,7,24,22,25 28,28,22,6,23 30,8,23,26,24 30,4,24,31,25 30,1,23,37,24 30,15,24,25,25 30,42,24,1,25 30,10,24,35,25 30,29,24,19,25 30,44,24,7,25 30,39,24,14,25 30,46,24,10,25 30,49,24,10,25 30,48,24,14,25 30,43,24,22,25 30,34,24,34,25",
+  H: "17,1,9,0,0 28,1,16,0,0 22,2,13,0,0 16,4,9,0,0 22,2,11,2,12 28,4,15,0,0 26,4,13,1,14 26,4,14,2,15 24,4,12,4,13 28,6,15,2,16 24,3,12,8,13 28,7,14,4,15 22,12,11,4,12 24,11,12,5,13 24,11,12,7,13 30,3,15,13,16 28,2,14,17,15 28,2,14,19,15 26,9,13,16,14 28,15,15,10,16 30,19,16,6,17 24,34,13,0,0 30,16,15,14,16 30,30,16,2,17 30,22,15,13,16 30,33,16,4,17 30,12,15,28,16 30,11,15,31,16 30,19,15,26,16 30,23,15,25,16 30,23,15,28,16 30,19,15,35,16 30,11,15,46,16 30,59,16,1,17 30,22,15,41,16 30,2,15,64,16 30,24,15,46,16 30,42,15,32,16 30,10,15,67,16 30,20,15,61,16"
+};
+
+const CCI = { num: [10, 12, 14], alnum: [9, 11, 13], byte: [8, 16, 16] };
+const MODE_BITS = { num: 1, alnum: 2, byte: 4 };
+const ALNUM_SET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+/* ---- GF(256) ---- */
+const GF_EXP = new Uint8Array(512), GF_LOG = new Uint8Array(256);
+(function () {
+  let x = 1;
+  for (let i = 0; i < 255; i++) { GF_EXP[i] = x; GF_LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11D; }
+  for (let i = 255; i < 512; i++) GF_EXP[i] = GF_EXP[i - 255];
+})();
+const gfMul = (a, b) => (a === 0 || b === 0) ? 0 : GF_EXP[GF_LOG[a] + GF_LOG[b]];
+
+function rsFor(ec, ver) {
+  const [e, b1, d1, b2, d2] = RS_PARAMS[ec].split(" ")[ver - 1].split(",").map(Number);
+  return { ecPerBlock: e, b1, d1, b2, d2, dataCodewords: b1 * d1 + b2 * d2, blocks: b1 + b2 };
+}
+
+const MASK_FN = [
+  (i, j) => (i + j) % 2 === 0,
+  (i, j) => i % 2 === 0,
+  (i, j) => j % 3 === 0,
+  (i, j) => (i + j) % 3 === 0,
+  (i, j) => (((i / 2) | 0) + ((j / 3) | 0)) % 2 === 0,
+  (i, j) => (i * j) % 2 + (i * j) % 3 === 0,
+  (i, j) => ((i * j) % 2 + (i * j) % 3) % 2 === 0,
+  (i, j) => ((i + j) % 2 + (i * j) % 3) % 2 === 0
+];
+
+/* ===== src/core/geometry.js ===== */
+// Suy ra hình học ảnh gốc từ kích thước các mảnh, và các phép biến đổi dihedral.
+
+/* ---------- small helpers ---------- */
+function gcd(a, b) { while (b) { const t = a % b; a = b; b = t; } return a; }
+
+function rot90cw(src, w, h) {
+  const dst = new Uint8Array(w * h), nw = h;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) dst[x * nw + (h - 1 - y)] = src[y * w + x];
+  return { bits: dst, w: h, h: w };
+}
+
+/** t: 0-3 = rotations; 4-7 = mirror-then-rotate */
+function applyTransform(src, w, h, t) {
+  let bits = src, bw = w, bh = h;
+  if (t >= 4) {
+    const m = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) m[y * w + x] = src[y * w + (w - 1 - x)];
+    bits = m;
+  }
+  for (let k = 0; k < (t % 4); k++) { const r = rot90cw(bits, bw, bh); bits = r.bits; bw = r.w; bh = r.h; }
+  return { bits, w: bw, h: bh };
+}
+
+/* ---------- step 1: module size ---------- */
+function detectModuleSize(tiles) {
+  let g = 0;
+  for (const t of tiles) {
+    const push = (n) => { g = g ? gcd(g, n) : n; };
+    for (let y = 0; y < t.h; y++) {
+      let start = 0;
+      for (let x = 1; x <= t.w; x++) {
+        if (x === t.w || t.bits[y * t.w + x] !== t.bits[y * t.w + x - 1]) {
+          if (start > 0 && x < t.w) push(x - start);   // skip clipped edge runs
+          start = x;
+        }
+      }
+    }
+    for (let x = 0; x < t.w; x++) {
+      let start = 0;
+      for (let y = 1; y <= t.h; y++) {
+        if (y === t.h || t.bits[y * t.w + x] !== t.bits[(y - 1) * t.w + x]) {
+          if (start > 0 && y < t.h) push(y - start);
+          start = y;
+        }
+      }
+    }
+    if (g === 1) return 1;
+  }
+  return g || 1;
+}
+
+/* ---------- step 2: geometry ---------- */
+function detectGeometry(tiles, moduleSize, preferQuiet) {
+  let area = 0;
+  for (const t of tiles) area += t.w * t.h;
+  const W = Math.round(Math.sqrt(area));
+  if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
+  if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
+  const total = W / moduleSize;
+  const options = [];
+  for (let q = 0; q <= 8; q++) {
+    const size = total - 2 * q;
+    if (size >= 21 && (size - 17) % 4 === 0) {
+      const v = (size - 17) / 4;
+      if (v >= 1 && v <= 40) options.push({ version: v, quiet: q, size });
+    }
+  }
+  if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
+  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
+  options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
+  return { W, total, options };
+}
+
+/* ---------- step 4: candidate offsets ---------- */
+function candidateOffsets(tiles, W) {
+  const dims = [...new Set(tiles.flatMap(t => [t.w, t.h]))];
+  const N = tiles.length, minDim = Math.min(...dims);
+  const maxParts = Math.min(N, Math.floor(W / minDim));
+  // reach[k][o] = cắt được đúng k đoạn (mỗi đoạn là một cạnh mảnh) để đi tới vị trí o
+  const reach = [new Uint8Array(W + 1)];
+  reach[0][0] = 1;
+  for (let k = 1; k <= maxParts; k++) {
+    const prev = reach[k - 1], cur = new Uint8Array(W + 1);
+    for (let o = 0; o <= W; o++) if (prev[o]) for (const d of dims) if (o + d <= W) cur[o + d] = 1;
+    reach.push(cur);
+  }
+  // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
+  const ok = new Uint8Array(W + 1);
+  for (let C = 1; C <= Math.min(N, maxParts); C++) {
+    if (N % C !== 0) continue;
+    for (let k = 0; k <= C; k++) {
+      const a = reach[k], b = reach[C - k];
+      if (!a || !b) continue;
+      for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+    }
+  }
+  const offs = [];
+  for (let o = 0; o < W; o++) if (ok[o]) offs.push(o);
+  return offs.length ? offs : [0];
+}
+
+/* ---------- pha lưới module của một mảnh (ý mượn từ bản Python) ---------- */
+function latticePhase(bits, w, h, m, axis) {
+  if (m < 2) return -1;
+  const counts = new Int32Array(m);
+  let any = 0;
+  if (axis === 1) {
+    for (let x = 1; x < w; x++) {
+      let diff = false;
+      for (let y = 0; y < h; y++) if (bits[y * w + x] !== bits[y * w + x - 1]) { diff = true; break; }
+      if (diff) { counts[x % m]++; any++; }
+    }
+  } else {
+    for (let y = 1; y < h; y++) {
+      let diff = false;
+      for (let x = 0; x < w; x++) if (bits[y * w + x] !== bits[(y - 1) * w + x]) { diff = true; break; }
+      if (diff) { counts[y % m]++; any++; }
+    }
+  }
+  if (!any) return -1;
+  let best = 0;
+  for (let i = 1; i < m; i++) if (counts[i] > counts[best]) best = i;
+  return best;
+}
+
+/* ===== src/core/template.js ===== */
+
+// Khuôn hoa văn cố định của chuẩn QR + mã BCH của format information.
+
+/* ---------- step 3: template of fixed QR patterns ---------- */
+function buildTemplate(version, quiet, moduleSize) {
+  const n = version * 4 + 17, M = n + 2 * quiet;
+  const tpl = new Int8Array(M * M).fill(-1);
+  const set = (r, c, v) => { if (r >= 0 && r < n && c >= 0 && c < n) tpl[(r + quiet) * M + (c + quiet)] = v; };
+
+  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++)
+    if (i < quiet || j < quiet || i >= M - quiet || j >= M - quiet) tpl[i * M + j] = 0;
+
+  for (const [r0, c0] of [[0, 0], [0, n - 7], [n - 7, 0]])
+    for (let dr = -1; dr < 8; dr++) for (let dc = -1; dc < 8; dc++) {
+      const d = Math.max(Math.abs(dr - 3), Math.abs(dc - 3));
+      set(r0 + dr, c0 + dc, (d === 0 || d === 1 || d === 3) ? 1 : 0);
+    }
+
+  for (let i = 8; i < n - 8; i++) { const v = i % 2 === 0 ? 1 : 0; set(6, i, v); set(i, 6, v); }
+
+  const ac = ALIGN_TABLE[version] ? ALIGN_TABLE[version].split(" ").filter(Boolean).map(Number) : [];
+  const last = ac[ac.length - 1];
+  for (const a of ac) for (const b of ac) {
+    if ((a === 6 && b === 6) || (a === 6 && b === last) || (a === last && b === 6)) continue;
+    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+      const d = Math.max(Math.abs(dr), Math.abs(dc));
+      set(a + dr, b + dc, (d === 0 || d === 2) ? 1 : 0);
+    }
+  }
+
+  set(4 * version + 9, 8, 1);
+
+  if (version >= 7) {
+    let d = version << 12;
+    for (let i = 17; i >= 12; i--) if ((d >>> i) & 1) d ^= 0x1F25 << (i - 12);
+    const vi = ((version << 12) | (d & 0xFFF)) >>> 0;
+    for (let i = 0; i < 18; i++) {
+      const b = (vi >>> i) & 1;
+      set(Math.floor(i / 3), n - 11 + (i % 3), b);
+      set(n - 11 + (i % 3), Math.floor(i / 3), b);
+    }
+  }
+
+  // expand to pixel resolution
+  const W = M * moduleSize;
+  const tplPix = new Uint8Array(W * W), mskPix = new Uint8Array(W * W);
+  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++) {
+    const v = tpl[r * M + c]; if (v < 0) continue;
+    for (let dy = 0; dy < moduleSize; dy++) {
+      const row = (r * moduleSize + dy) * W + c * moduleSize;
+      for (let dx = 0; dx < moduleSize; dx++) { tplPix[row + dx] = v; mskPix[row + dx] = 1; }
+    }
+  }
+  let known = 0; for (let i = 0; i < mskPix.length; i++) known += mskPix[i];
+  return { tplPix, mskPix, tplMod: tpl, M, n, W, moduleSize, knownRatio: known / mskPix.length };
+}
+
+/* ---------- step 8: format information readout ---------- */
+function formatCodeword(data5) {
+  let d = data5 << 10;
+  for (let i = 14; i >= 10; i--) if ((d >>> i) & 1) d ^= 0x537 << (i - 10);
+  return (((data5 << 10) | (d & 0x3FF)) ^ 0x5412) & 0x7FFF;
+}
+function readFormat(mods, M, quiet, n) {
+  const at = (r, c) => mods[(r + quiet) * M + (c + quiet)];
+  let a = 0, b = 0;
+  const put = (val, i, bit) => val | (bit << i);
+  const seqA = [];
+  for (let i = 0; i <= 5; i++) seqA.push([8, i]);
+  seqA.push([8, 7], [8, 8], [7, 8]);
+  for (let i = 5; i >= 0; i--) seqA.push([i, 8]);
+  seqA.forEach((p, k) => { a = put(a, 14 - k, at(p[0], p[1])); });
+  for (let i = 0; i <= 6; i++) b = put(b, 14 - i, at(n - 1 - i, 8));
+  for (let k = 0; k <= 7; k++) b = put(b, 7 - k, at(8, n - 8 + k));
+  const table = new Map();
+  for (let d5 = 0; d5 < 32; d5++) table.set(formatCodeword(d5), d5);
+  const EC = { 1: "L", 0: "M", 3: "Q", 2: "H" };
+  const d5 = table.has(a) ? table.get(a) : (table.has(b) ? table.get(b) : null);
+  const strict = table.has(a) && table.has(b) && a === b;
+  return {
+    strict, valid: table.has(a) || table.has(b), score: (strict ? 2 : 0) + ((table.has(a) || table.has(b)) ? 1 : 0),
+    matchA: table.has(a), matchB: table.has(b), equal: a === b,
+    ec: d5 === null ? null : EC[(d5 >> 3) & 3],
+    mask: d5 === null ? null : (d5 & 7)
+  };
+}
+
+/* ===== src/core/encoder.js ===== */
+
+
+// Bộ mã hoá QR: chọn chế độ, sinh Reed–Solomon, chọn mặt nạ, đặt module.
+
+function rsGenerator(deg) {
+  let poly = [1];
+  for (let i = 0; i < deg; i++) {
+    const next = new Array(poly.length + 1).fill(0);
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= gfMul(poly[j], GF_EXP[i]);
+      next[j + 1] ^= poly[j];
+    }
+    poly = next;
+  }
+  return poly;
+}
+function rsRemainder(data, deg) {
+  const gen = rsGenerator(deg).reverse(), rem = new Uint8Array(deg);
+  for (const b of data) {
+    const factor = b ^ rem[0];
+    rem.copyWithin(0, 1); rem[deg - 1] = 0;
+    for (let i = 0; i < deg; i++) rem[i] ^= gfMul(gen[i + 1], factor);
+  }
+  return rem;
+}
+
+/* ---- mode + capacity ---- */
+
+function pickMode(text) {
+  if (/^[0-9]*$/.test(text)) return "num";
+  if ([...text].every(ch => ALNUM_SET.includes(ch))) return "alnum";
+  return "byte";
+}
+function utf8(text) { return [...new TextEncoder().encode(text)]; }
+function cciBits(mode, ver) { return CCI[mode][ver <= 9 ? 0 : ver <= 26 ? 1 : 2]; }
+function dataBitLength(mode, text) {
+  if (mode === "num") { const n = text.length; return 10 * ((n / 3) | 0) + (n % 3 === 1 ? 4 : n % 3 === 2 ? 7 : 0); }
+  if (mode === "alnum") { const n = text.length; return 11 * ((n / 2) | 0) + (n % 2 ? 6 : 0); }
+  return utf8(text).length * 8;
+}
+
+/* ---- bit writer ---- */
+function makeBits() {
+  const arr = [];
+  return {
+    arr,
+    push(val, len) { for (let i = len - 1; i >= 0; i--) arr.push((val >> i) & 1); },
+    get length() { return arr.length; }
+  };
+}
+
+function encodeData(text, mode, ver, ec) {
+  const p = rsFor(ec, ver), cap = p.dataCodewords * 8;
+  const bs = makeBits();
+  bs.push(MODE_BITS[mode], 4);
+  if (mode === "byte") {
+    const bytes = utf8(text);
+    bs.push(bytes.length, cciBits(mode, ver));
+    for (const b of bytes) bs.push(b, 8);
+  } else if (mode === "num") {
+    bs.push(text.length, cciBits(mode, ver));
+    for (let i = 0; i < text.length; i += 3) {
+      const chunk = text.substr(i, 3);
+      bs.push(parseInt(chunk, 10), chunk.length * 3 + 1);
+    }
+  } else {
+    bs.push(text.length, cciBits(mode, ver));
+    for (let i = 0; i < text.length; i += 2) {
+      if (i + 1 < text.length) bs.push(ALNUM_SET.indexOf(text[i]) * 45 + ALNUM_SET.indexOf(text[i + 1]), 11);
+      else bs.push(ALNUM_SET.indexOf(text[i]), 6);
+    }
+  }
+  if (bs.length > cap) return null;
+  for (let i = 0; i < 4 && bs.length < cap; i++) bs.arr.push(0);
+  while (bs.length % 8) bs.arr.push(0);
+  const cw = [];
+  for (let i = 0; i < bs.arr.length; i += 8) {
+    let v = 0; for (let k = 0; k < 8; k++) v = (v << 1) | bs.arr[i + k];
+    cw.push(v);
+  }
+  const pads = [0xEC, 0x11];
+  for (let i = 0; cw.length < p.dataCodewords; i++) cw.push(pads[i % 2]);
+
+  // split into blocks, compute ECC, interleave
+  const blocks = [], eccs = [];
+  let pos = 0;
+  for (let i = 0; i < p.b1; i++) { blocks.push(cw.slice(pos, pos + p.d1)); pos += p.d1; }
+  for (let i = 0; i < p.b2; i++) { blocks.push(cw.slice(pos, pos + p.d2)); pos += p.d2; }
+  for (const b of blocks) eccs.push(rsRemainder(b, p.ecPerBlock));
+  const out = [];
+  const maxD = Math.max(p.d1, p.d2);
+  for (let i = 0; i < maxD; i++) for (const b of blocks) if (i < b.length) out.push(b[i]);
+  for (let i = 0; i < p.ecPerBlock; i++) for (const e of eccs) out.push(e[i]);
+  return out;
+}
+
+/* ---- masking ---- */
+
+function penalty(g, n) {
+  const at = (r, c) => g[r * n + c];
+  let score = 0;
+  for (let k = 0; k < 2; k++) {
+    for (let i = 0; i < n; i++) {
+      let run = 1, prev = k ? at(0, i) : at(i, 0);
+      const hist = [];
+      for (let j = 1; j < n; j++) {
+        const v = k ? at(j, i) : at(i, j);
+        if (v === prev) run++;
+        else { if (run >= 5) score += 3 + run - 5; hist.push(run); run = 1; prev = v; }
+      }
+      if (run >= 5) score += 3 + run - 5;
+      hist.push(run);
+      // rule 3: 1:1:3:1:1 with 4 light modules on one side
+      const line = [];
+      for (let j = 0; j < n; j++) line.push(k ? at(j, i) : at(i, j));
+      const s = line.join("");
+      const pat1 = "10111010000", pat2 = "00001011101";
+      let idx = -1;
+      while ((idx = s.indexOf(pat1, idx + 1)) >= 0) score += 40;
+      idx = -1;
+      while ((idx = s.indexOf(pat2, idx + 1)) >= 0) score += 40;
+    }
+  }
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < n - 1; j++) {
+    const v = at(i, j);
+    if (v === at(i, j + 1) && v === at(i + 1, j) && v === at(i + 1, j + 1)) score += 3;
+  }
+  let dark = 0; for (let i = 0; i < n * n; i++) dark += g[i];
+  const pct = dark * 100 / (n * n);
+  score += 10 * Math.floor(Math.abs(pct - 50) / 5);
+  return score;
+}
+
+/* ---- main ---- */
+function makeQR(text, { ec = "M", version = 0, mask = -1, quiet = 4 } = {}) {
+  const mode = pickMode(text);
+  let ver = version;
+  if (!ver) {
+    for (ver = 1; ver <= 40; ver++) {
+      const cap = rsFor(ec, ver).dataCodewords * 8;
+      if (4 + cciBits(mode, ver) + dataBitLength(mode, text) <= cap) break;
+    }
+    if (ver > 40) throw new Error("Nội dung quá dài cho QR (tối đa version 40).");
+  }
+  const codewords = encodeData(text, mode, ver, ec);
+  if (!codewords) throw new Error(`Nội dung quá dài cho version ${ver} mức ${ec}. Hãy tăng version hoặc giảm mức sửa lỗi.`);
+
+  const n = ver * 4 + 17;
+  const tplInfo = buildTemplate(ver, 0, 1);           // module-level fixed patterns, no quiet zone
+  const fixed = tplInfo.tplMod;                        // Int8Array n*n, -1 = free
+  const reserved = new Uint8Array(n * n);
+  for (let i = 0; i < n * n; i++) reserved[i] = fixed[i] >= 0 ? 1 : 0;
+  // reserve format-info cells
+  const fmtCells = [];
+  for (let i = 0; i <= 5; i++) fmtCells.push([8, i]);
+  fmtCells.push([8, 7], [8, 8], [7, 8]);
+  for (let i = 9; i <= 14; i++) fmtCells.push([14 - i, 8]);
+  for (let i = 0; i <= 6; i++) fmtCells.push([n - 1 - i, 8]);
+  for (let k = 0; k <= 7; k++) fmtCells.push([8, n - 8 + k]);
+  for (const [r, c] of fmtCells) reserved[r * n + c] = 1;
+
+  const grid = new Uint8Array(n * n);
+  for (let i = 0; i < n * n; i++) if (fixed[i] > 0) grid[i] = 1;
+
+  // zig-zag data placement
+  let bitIdx = 0;
+  const totalBits = codewords.length * 8;
+  const getBit = k => k < totalBits ? (codewords[k >> 3] >> (7 - (k & 7))) & 1 : 0;
+  for (let right = n - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < n; vert++) {
+      for (let k = 0; k < 2; k++) {
+        const c = right - k;
+        const upward = ((right + 1) & 2) === 0;
+        const r = upward ? n - 1 - vert : vert;
+        if (reserved[r * n + c]) continue;
+        if (bitIdx < totalBits) grid[r * n + c] = getBit(bitIdx);
+        bitIdx++;
+      }
+    }
+  }
+
+  // choose mask
+  let bestMask = mask, bestScore = Infinity, bestGrid = null;
+  const masks = mask >= 0 ? [mask] : [0, 1, 2, 3, 4, 5, 6, 7];
+  for (const m of masks) {
+    const g = Uint8Array.from(grid);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+      if (!reserved[r * n + c] && MASK_FN[m](r, c)) g[r * n + c] ^= 1;
+    applyFormat(g, n, ec, m, fmtCells);
+    const s = penalty(g, n);
+    if (s < bestScore) { bestScore = s; bestMask = m; bestGrid = g; }
+  }
+
+  // wrap with quiet zone
+  const M = n + 2 * quiet;
+  const mods = new Uint8Array(M * M);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+    mods[(r + quiet) * M + (c + quiet)] = bestGrid[r * n + c];
+  return { mods, M, n, version: ver, ec, mask: bestMask, quiet, mode };
+}
+
+function applyFormat(g, n, ec, mask, fmtCells) {
+  const ECBITS = { L: 1, M: 0, Q: 3, H: 2 };
+  const data5 = (ECBITS[ec] << 3) | mask;
+  const cw = formatCodeword(data5);
+  const bit = i => (cw >> i) & 1;
+  const put = (r, c, v) => { g[r * n + c] = v; };
+  const seqA = [];
+  for (let i = 0; i <= 5; i++) seqA.push([8, i]);
+  seqA.push([8, 7], [8, 8], [7, 8]);
+  for (let i = 5; i >= 0; i--) seqA.push([i, 8]);
+  seqA.forEach((p, k) => put(p[0], p[1], bit(14 - k)));
+  for (let i = 0; i <= 6; i++) put(n - 1 - i, 8, bit(14 - i));
+  for (let k = 0; k <= 7; k++) put(8, n - 8 + k, bit(7 - k));
+  put(n - 8, 8, 1);   // dark module
+}
+
+/* ===== src/core/decoder.js ===== */
+
+
+// Bộ giải mã QR có sửa lỗi Reed–Solomon (Berlekamp–Massey + Chien + Forney).
+
+const gfInv = x => GF_EXP[255 - GF_LOG[x]];
+const gfDiv = (a, b) => b === 0 ? 0 : (a === 0 ? 0 : GF_EXP[(GF_LOG[a] + 255 - GF_LOG[b]) % 255]);
+function gfPow(x, p) { const e = (((GF_LOG[x] * p) % 255) + 255) % 255; return GF_EXP[e]; }
+function polyScale(p, x) { return p.map(v => gfMul(v, x)); }
+function polyAdd(p, q) {
+  const r = new Array(Math.max(p.length, q.length)).fill(0);
+  for (let i = 0; i < p.length; i++) r[i + r.length - p.length] = p[i];
+  for (let i = 0; i < q.length; i++) r[i + r.length - q.length] ^= q[i];
+  return r;
+}
+function polyMul(p, q) {
+  const r = new Array(p.length + q.length - 1).fill(0);
+  for (let j = 0; j < q.length; j++) for (let i = 0; i < p.length; i++) r[i + j] ^= gfMul(p[i], q[j]);
+  return r;
+}
+function polyEval(p, x) { let y = p[0]; for (let i = 1; i < p.length; i++) y = gfMul(y, x) ^ p[i]; return y; }
+
+function rsSyndromes(msg, nsym) {
+  const s = [0];
+  for (let i = 0; i < nsym; i++) s.push(polyEval(msg, gfPow(2, i)));
+  return s;
+}
+function rsErrorLocator(synd, nsym) {
+  let errLoc = [1], oldLoc = [1];
+  const shift = synd.length - nsym;
+  for (let i = 0; i < nsym; i++) {
+    const K = i + shift;
+    let delta = synd[K];
+    for (let j = 1; j < errLoc.length; j++) delta ^= gfMul(errLoc[errLoc.length - 1 - j], synd[K - j]);
+    oldLoc = oldLoc.concat([0]);
+    if (delta !== 0) {
+      if (oldLoc.length > errLoc.length) {
+        const newLoc = polyScale(oldLoc, delta);
+        oldLoc = polyScale(errLoc, gfInv(delta));
+        errLoc = newLoc;
+      }
+      errLoc = polyAdd(errLoc, polyScale(oldLoc, delta));
+    }
+  }
+  while (errLoc.length && errLoc[0] === 0) errLoc.shift();
+  return errLoc;
+}
+function rsErrorPositions(errLoc, nmess) {
+  const errs = errLoc.length - 1, pos = [];
+  for (let i = 0; i < nmess; i++) if (polyEval(errLoc, gfPow(2, i)) === 0) pos.push(nmess - 1 - i);
+  return pos.length === errs ? pos : null;
+}
+function rsCorrect(msgIn, synd, errPos) {
+  const msg = Array.from(msgIn);
+  const coefPos = errPos.map(p => msg.length - 1 - p);
+  let errLoc = [1];
+  for (const i of coefPos) errLoc = polyMul(errLoc, polyAdd([1], [gfPow(2, i), 0]));
+  const sr = synd.slice().reverse();
+  let rem = polyMul(sr, errLoc);
+  rem = rem.slice(rem.length - errLoc.length);
+  const errEval = rem.slice().reverse();
+  const X = coefPos.map(cp => gfPow(2, -(255 - cp)));
+  const E = new Array(msg.length).fill(0);
+  for (let i = 0; i < X.length; i++) {
+    const Xinv = gfInv(X[i]);
+    let prime = 1;
+    for (let j = 0; j < X.length; j++) if (j !== i) prime = gfMul(prime, 1 ^ gfMul(Xinv, X[j]));
+    if (prime === 0) return null;
+    let y = polyEval(errEval.slice().reverse(), Xinv);
+    y = gfMul(gfPow(X[i], 1), y);
+    E[errPos[i]] = gfDiv(y, prime);
+  }
+  return polyAdd(msg, E);
+}
+function rsDecodeBlock(block, nsym) {
+  const synd = rsSyndromes(block, nsym);
+  if (synd.every(v => v === 0)) return { data: Array.from(block), errors: 0 };
+  const errLoc = rsErrorLocator(synd, nsym);
+  if (errLoc.length - 1 > nsym / 2) return null;
+  const pos = rsErrorPositions(errLoc.slice().reverse(), block.length);
+  if (!pos) return null;
+  const fixed = rsCorrect(block, synd, pos);
+  if (!fixed) return null;
+  if (!rsSyndromes(fixed, nsym).every(v => v === 0)) return null;
+  return { data: fixed, errors: pos.length };
+}
+
+/* ---------- đọc bit stream ---------- */
+function readSegments(bytes, version) {
+  let bit = 0;
+  const total = bytes.length * 8;
+  const take = k => { let v = 0; for (let i = 0; i < k; i++) { if (bit >= total) throw new Error("hết bit"); v = (v << 1) | ((bytes[bit >> 3] >> (7 - (bit & 7))) & 1); bit++; } return v; };
+  const out = []; const raw = [];
+  let ecl = null;
+  while (total - bit >= 4) {
+    const mode = take(4);
+    if (mode === 0) break;
+    if (mode === 7) { // ECI
+      const b0 = take(8);
+      if ((b0 & 0x80) === 0) ecl = b0;
+      else if ((b0 & 0xC0) === 0x80) ecl = ((b0 & 0x3F) << 8) | take(8);
+      else ecl = ((b0 & 0x1F) << 16) | take(16);
+      continue;
+    }
+    const idx = version <= 9 ? 0 : version <= 26 ? 1 : 2;
+    if (mode === 1) {
+      const n = take([10, 12, 14][idx]);
+      let s = "";
+      for (let i = 0; i + 3 <= n; i += 3) s += String(take(10)).padStart(3, "0");
+      const r = n % 3;
+      if (r === 1) s += String(take(4));
+      else if (r === 2) s += String(take(7)).padStart(2, "0");
+      out.push(s);
+    } else if (mode === 2) {
+      const n = take([9, 11, 13][idx]);
+      let s = "";
+      for (let i = 0; i + 2 <= n; i += 2) { const v = take(11); s += ALNUM_SET[(v / 45) | 0] + ALNUM_SET[v % 45]; }
+      if (n % 2) s += ALNUM_SET[take(6)];
+      out.push(s);
+    } else if (mode === 4) {
+      const n = take([8, 16, 16][idx]);
+      const buf = new Uint8Array(n);
+      for (let i = 0; i < n; i++) buf[i] = take(8);
+      raw.push(buf);
+      out.push(null);
+      out[out.length - 1] = { bytes: buf };
+    } else if (mode === 8) {
+      const n = take([8, 10, 12][idx]);
+      for (let i = 0; i < n; i++) take(13);
+      out.push("\uFFFD".repeat(n));
+    } else throw new Error("chế độ không hỗ trợ: " + mode);
+  }
+  let text = "";
+  for (const seg of out) {
+    if (typeof seg === "string") text += seg;
+    else {
+      const dec = new TextDecoder(ecl === 3 ? "iso-8859-1" : "utf-8", { fatal: false });
+      text += dec.decode(seg.bytes);
+    }
+  }
+  return text;
+}
+
+/* ---------- giải mã một ma trận ---------- */
+function decodeQR(mods, M, quiet) {
+  const n = M - 2 * quiet;
+  if ((n - 17) % 4 !== 0) throw new Error("kích thước không hợp lệ");
+  const version = (n - 17) / 4;
+  if (version < 1 || version > 40) throw new Error("version ngoài phạm vi");
+
+  const g = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) g[r * n + c] = mods[(r + quiet) * M + (c + quiet)];
+
+  const fmt = readFormat(mods, M, quiet, n);
+  if (fmt.ec === null) throw new Error("không đọc được format info");
+  const mask = fmt.mask, ec = fmt.ec;
+
+  const fixed = buildTemplate(version, 0, 1).tplMod;
+  const reserved = new Uint8Array(n * n);
+  for (let i = 0; i < n * n; i++) reserved[i] = fixed[i] >= 0 ? 1 : 0;
+  const seqA = [];
+  for (let i = 0; i <= 5; i++) seqA.push([8, i]);
+  seqA.push([8, 7], [8, 8], [7, 8]);
+  for (let i = 5; i >= 0; i--) seqA.push([i, 8]);
+  for (const p of seqA) reserved[p[0] * n + p[1]] = 1;
+  for (let i = 0; i <= 6; i++) reserved[(n - 1 - i) * n + 8] = 1;
+  for (let k = 0; k <= 7; k++) reserved[8 * n + (n - 8 + k)] = 1;
+
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+    if (!reserved[r * n + c] && MASK_FN[mask](r, c)) g[r * n + c] ^= 1;
+
+  const bits = [];
+  for (let right = n - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < n; vert++) for (let k = 0; k < 2; k++) {
+      const c = right - k, up = ((right + 1) & 2) === 0, r = up ? n - 1 - vert : vert;
+      if (reserved[r * n + c]) continue;
+      bits.push(g[r * n + c]);
+    }
+  }
+  const stream = [];
+  for (let i = 0; i + 7 < bits.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = (v << 1) | bits[i + k]; stream.push(v); }
+
+  const p = rsFor(ec, version);
+  const lens = [];
+  for (let i = 0; i < p.b1; i++) lens.push(p.d1);
+  for (let i = 0; i < p.b2; i++) lens.push(p.d2);
+  const dataBlocks = lens.map(l => new Array(l));
+  let pos = 0;
+  const maxD = Math.max(p.d1, p.d2 || 0);
+  for (let i = 0; i < maxD; i++) for (let b = 0; b < lens.length; b++)
+    if (i < lens[b]) dataBlocks[b][i] = stream[pos++];
+  const ecBlocks = lens.map(() => new Array(p.ecPerBlock));
+  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) ecBlocks[b][i] = stream[pos++];
+
+  let errors = 0;
+  const dataOut = [];
+  for (let b = 0; b < lens.length; b++) {
+    const full = dataBlocks[b].concat(ecBlocks[b]);
+    if (full.some(v => v === undefined)) throw new Error("thiếu dữ liệu");
+    const r = rsDecodeBlock(full, p.ecPerBlock);
+    if (!r) throw new Error(`khối ${b + 1} vượt khả năng sửa lỗi`);
+    errors += r.errors;
+    dataOut.push(...r.data.slice(0, lens[b]));
+  }
+  const text = readSegments(Uint8Array.from(dataOut), version);
+  return { text, errors, version, ec, mask };
+}
+
+/* ===== src/core/solver.js ===== */
+
+
+
+// Ghép mảnh: lọc ứng viên bằng khuôn QR + pha lưới, rồi tìm kiếm quay lui.
+
+/* ---------- step 5: per-tile placement candidates ---------- */
+function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance = 0 } = {}) {
+  const out = [];
+  const boundary = new Set(offsets); boundary.add(W);
+  // ảnh tích phân của mặt nạ khuôn: đếm số điểm "đã biết" trong một ô cửa sổ ở O(1)
+  const ii = new Int32Array((W + 1) * (W + 1));
+  for (let y = 0; y < W; y++) {
+    let rowSum = 0;
+    for (let x = 0; x < W; x++) {
+      rowSum += tpl.mskPix[y * W + x];
+      ii[(y + 1) * (W + 1) + x + 1] = ii[y * (W + 1) + x + 1] + rowSum;
+    }
+  }
+  const knownIn = (x, y, w, h) =>
+    ii[(y + h) * (W + 1) + x + w] - ii[y * (W + 1) + x + w] - ii[(y + h) * (W + 1) + x] + ii[y * (W + 1) + x];
+  for (const tile of tiles) {
+    const list = [];
+    const tMax = allowMirror ? 8 : 4;
+    for (let t = 0; t < tMax; t++) {
+      const v = applyTransform(tile.bits, tile.w, tile.h, t);
+      const allow = Math.floor(tolerance * v.w * v.h);
+      const mSize = tpl.moduleSize;
+      const phX = latticePhase(v.bits, v.w, v.h, mSize, 1);
+      const phY = latticePhase(v.bits, v.w, v.h, mSize, 0);
+      for (const y of offsets) {
+        if (y + v.h > W || !boundary.has(y + v.h)) continue;
+        if (phY >= 0 && phY !== ((mSize - (y % mSize)) % mSize)) continue;
+        for (const x of offsets) {
+          if (x + v.w > W || !boundary.has(x + v.w)) continue;
+          if (phX >= 0 && phX !== ((mSize - (x % mSize)) % mSize)) continue;
+          const known = knownIn(x, y, v.w, v.h);
+          if (known === 0) { list.push({ t, x, y, w: v.w, h: v.h, bits: v.bits, bad: 0, seen: 0 }); continue; }
+          let bad = 0, seen = 0, ok = true;
+          for (let ty = 0; ty < v.h && ok; ty++) {
+            const gRow = (y + ty) * W + x, tRow = ty * v.w;
+            for (let tx = 0; tx < v.w; tx++) {
+              const gi = gRow + tx;
+              if (!tpl.mskPix[gi]) continue;
+              seen++;
+              if (tpl.tplPix[gi] !== v.bits[tRow + tx]) { if (++bad > allow) { ok = false; break; } }
+            }
+          }
+          if (ok) list.push({ t, x, y, w: v.w, h: v.h, bits: v.bits, bad, seen });
+        }
+      }
+    }
+    out.push({ tile, list });
+  }
+  return out;
+}
+
+/* ---------- step 6: exact cover + module-uniformity search ---------- */
+function search(cands, W, moduleSize, opts = {}) {
+  const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
+          onSolution = null, onStage = null } = opts;
+  const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
+  const modsPerSide = W / moduleSize;
+  const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
+  const placed = new Array(cands.length).fill(null);
+  const rects = [];
+  const solutions = [];
+  let nodes = 0, exhausted = true, stop = false, backtracks = 0, timedOut = false;
+
+  const rec = ev => { if (trace && trace.length < traceCap) trace.push(ev); };
+  const overlaps = c => rects.some(r =>
+    c.x < r.x + r.w && r.x < c.x + c.w && c.y < r.y + r.h && r.y < c.y + c.h);
+
+  function commit(c) {
+    const undo = [];
+    for (let ty = 0; ty < c.h; ty++) {
+      const my = ((c.y + ty) / moduleSize) | 0, tRow = ty * c.w;
+      for (let tx = 0; tx < c.w; tx++) {
+        const mi = my * modsPerSide + (((c.x + tx) / moduleSize) | 0);
+        const v = c.bits[tRow + tx], cur = modVal[mi];
+        if (cur === -1) { modVal[mi] = v; undo.push(mi); }
+        else if (cur !== v) { for (const u of undo) modVal[u] = -1; return null; }
+      }
+    }
+    return undo;
+  }
+
+  function recurse(depth) {
+    if (stop || solutions.length >= maxSolutions) return;
+    if (++nodes > maxNodes) { exhausted = false; stop = true; return; }
+    if (nodes % 4096 === 0) {
+      if (Date.now() > deadline) { exhausted = false; timedOut = true; stop = true; return; }
+      if (onStage) onStage({ phase: "search", nodes, found: solutions.length });
+    }
+    if (depth === cands.length) {
+      const sol = placed.map((c, i) => ({ name: cands[i].tile.name, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h }));
+      solutions.push(sol);
+      rec({ k: "sol", n: solutions.length });
+      if (onSolution && onSolution(sol) === "stop") stop = true;
+      return;
+    }
+    let pick = -1, best = Infinity, bestList = null;
+    for (let i = 0; i < cands.length; i++) {
+      if (placed[i]) continue;
+      const list = cands[i].list, free = [];
+      let over = false;
+      for (let k = 0; k < list.length; k++) {
+        if (overlaps(list[k])) continue;
+        free.push(list[k]);
+        if (free.length >= best) { over = true; break; }
+      }
+      if (over) continue;
+      best = free.length; pick = i; bestList = free;
+      if (best === 0) break;
+    }
+    if (pick < 0 || best === 0) { if (pick >= 0) rec({ k: "dead", i: pick, d: depth }); return; }
+    for (const c of bestList) {
+      const undo = commit(c);
+      if (!undo) { rec({ k: "clash", i: pick, t: c.t, x: c.x, y: c.y, d: depth }); continue; }
+      placed[pick] = c; rects.push(c);
+      rec({ k: "put", i: pick, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
+      recurse(depth + 1);
+      rects.pop(); placed[pick] = null;
+      for (const u of undo) modVal[u] = -1;
+      if (stop || solutions.length >= maxSolutions || nodes > maxNodes) return;
+      backtracks++;
+      rec({ k: "back", i: pick, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
+    }
+  }
+  recurse(0);
+  return { solutions, nodes, exhausted, backtracks, timedOut };
+}
+
+/* ---------- step 7: assemble to module matrix ---------- */
+function assemble(solution, cands, W, moduleSize) {
+  const px = new Uint8Array(W * W);
+  const byName = new Map();
+  for (const c of cands) byName.set(c.tile.name, c.tile);
+  for (const p of solution) {
+    const src = byName.get(p.name);
+    const v = applyTransform(src.bits, src.w, src.h, p.t);
+    for (let ty = 0; ty < v.h; ty++) {
+      const g = (p.y + ty) * W + p.x, tRow = ty * v.w;
+      for (let tx = 0; tx < v.w; tx++) px[g + tx] = v.bits[tRow + tx];
+    }
+  }
+  const M = W / moduleSize;
+  const mods = new Uint8Array(M * M);
+  const half = (moduleSize / 2) | 0;
+  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++)
+    mods[r * M + c] = px[(r * moduleSize + half) * W + c * moduleSize + half];
+  return { px, mods, M };
+}
+
+/* ---------- orchestration ---------- */
+function solve(tiles, opts = {}) {
+  const log = opts.log || (() => { });
+  const moduleSize = opts.moduleSize || detectModuleSize(tiles);
+  log(`Cỡ module: ${moduleSize} px`);
+  const geo = detectGeometry(tiles, moduleSize, opts.preferQuiet);
+  log(`Ảnh gốc: ${geo.W}×${geo.W} px = ${geo.total} module mỗi cạnh`);
+  if (opts.onStage) opts.onStage({ phase: "geometry", W: geo.W, moduleSize, total: geo.total });
+
+  const seamNote = [];
+  const tried = [];
+  for (const opt of geo.options) {
+    log(`Thử QR version ${opt.version} (${opt.size} module) + viền trắng ${opt.quiet} module`);
+    const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
+    const offsets = candidateOffsets(tiles, geo.W);
+    if (!seamNote.length) {
+      const aligned = offsets.filter(o => o > 0 && o % moduleSize === 0).length;
+      seamNote.push(aligned);
+    }
+    log(`  ${offsets.length} vị trí cắt khả dĩ, khuôn cố định phủ ${(tpl.knownRatio * 100).toFixed(1)}% ảnh`);
+    const cands = findCandidates(tiles, tpl, geo.W, offsets, opts);
+    const counts = cands.map(c => c.list.length);
+    const candCounts = counts.slice();
+    log(`  Ứng viên mỗi mảnh: ${counts.join(", ")}`);
+    if (counts.some(c => c === 0)) { tried.push({ opt, reason: "có mảnh không khớp khuôn" }); continue; }
+    const seenKeys = new Set(); const built = [];
+    const trace = opts.trace ? [] : null;
+    const onSolution = sol => {
+      const a = assemble(sol, cands, geo.W, moduleSize);
+      const key = a.mods.join("");
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size) };
+      try { const d = decodeQR(a.mods, a.M, opt.quiet); item.decoded = d.text; item.errors = d.errors; }
+      catch (e) { item.decoded = null; item.errors = Infinity; }
+      built.push(item);
+      if (item.errors === 0) return "stop";
+    };
+    const res = search(cands, geo.W, moduleSize,
+      Object.assign({}, opts, { trace, onSolution, onStage: opts.onStage }));
+    log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
+        + (res.timedOut ? " (hết thời gian cho phép)" : ""));
+    if (!built.length) { tried.push({ opt, reason: "không ghép kín được" }); continue; }
+    built.sort((x, y) => (x.errors - y.errors) || (y.format.score - x.format.score));
+    const clean = built.filter(b => b.errors === 0).length;
+    const readable = built.filter(b => b.decoded !== null).length;
+    log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} không cần sửa lỗi`);
+    const usable = built.filter(b => b.decoded !== null);
+    if (usable.length) { built.length = 0; built.push(...usable); }
+    return { moduleSize, W: geo.W, alignedOffsets: seamNote[0], version: opt.version, quiet: opt.quiet,
+             size: opt.size, results: built, nodes: res.nodes, backtracks: res.backtracks,
+             exhausted: res.exhausted, timedOut: res.timedOut, trace, candCounts };
+  }
+  throw new Error("Không ghép được. " + tried.map(t => `v${t.opt.version}/q${t.opt.quiet}: ${t.reason}`).join("; "));
+}
+
+
+</script>
+<script>
+globalThis.__QR_CORE_SRC__ = document.getElementById("qr-core").textContent;
+(function(){ const s = document.createElement("script"); s.textContent = globalThis.__QR_CORE_SRC__; document.head.appendChild(s); })();
+/* ===== src/ui/state.js ===== */
+// Trạng thái dùng chung và vài tiện ích DOM.
+
+const $ = id => document.getElementById(id);
+const state = { tiles: [], res: null, idx: 0, showSeams: false, decoded: [] };
+
+function log(msg, cls) {
+  const el = $("log");
+  if (el.dataset.fresh !== "1") { el.textContent = ""; el.dataset.fresh = "1"; }
+  const line = document.createElement("span");
+  line.className = cls || "step";
+  line.textContent = msg + "\n";
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+}
+function resetLog() { $("log").textContent = ""; $("log").dataset.fresh = "1"; }
+
+function download(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 4000);
+}
+
+/* ===== src/ui/tabs.js ===== */
+
+// Ở màn hình hẹp, hai khu vực được xếp thành tab để khỏi phải cuộn dài.
+// Ở màn hình rộng, media query trong CSS bỏ qua thuộc tính này và hiện cả hai.
+function showPane(name) {
+  document.body.dataset.pane = name;
+  for (const b of document.querySelectorAll('.tabbar button'))
+    b.setAttribute('aria-selected', String(b.dataset.pane === name));
+}
+
+function initTabs() {
+  for (const b of document.querySelectorAll('.tabbar button'))
+    b.addEventListener('click', () => showPane(b.dataset.pane));
+  showPane('solve');
+}
+
+/* ===== src/ui/intake.js ===== */
+
+// Nạp ảnh mảnh: nhị phân hoá, dựng ảnh thu nhỏ, xoá hết.
+
+async function addFiles(files) {
+  const imgs = [...files].filter(f => f.type.startsWith("image/"));
+  if (!imgs.length) return;
+  for (const f of imgs) {
+    try { state.tiles.push(await readTile(f)); }
+    catch (e) { log(`Không đọc được ${f.name}: ${e.message}`, "err"); }
+  }
+  state.tiles.sort((a, b) => a.name.localeCompare(b.name));
+  renderThumbs();
+  $("count").textContent = state.tiles.length;
+  $("run").disabled = state.tiles.length < 2;
+  resetLog();
+  log(`Đã nạp ${state.tiles.length} mảnh.`);
+}
+
+async function readTile(file) {
+  const bmp = await createImageBitmap(file);
+  const c = document.createElement("canvas");
+  c.width = bmp.width; c.height = bmp.height;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0);
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  const n = c.width * c.height;
+  const lum = new Float32Array(n);
+  let lo = 255, hi = 0;
+  for (let i = 0; i < n; i++) {
+    const a = d[i * 4 + 3] / 255;
+    const v = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) * a + 255 * (1 - a);
+    lum[i] = v; if (v < lo) lo = v; if (v > hi) hi = v;
+  }
+  const thr = (lo + hi) / 2;
+  const bits = new Uint8Array(n);
+  for (let i = 0; i < n; i++) bits[i] = lum[i] < thr ? 1 : 0;
+  return { name: file.name, w: c.width, h: c.height, bits };
+}
+
+function renderThumbs() {
+  const box = $("thumbs"); box.innerHTML = "";
+  state.tiles.forEach((t, i) => {
+    const d = document.createElement("div");
+    d.className = "th"; d.title = `${t.name} · ${t.w}×${t.h}`;
+    const c = document.createElement("canvas");
+    c.width = t.w; c.height = t.h;
+    const ctx = c.getContext("2d");
+    const im = ctx.createImageData(t.w, t.h);
+    for (let k = 0; k < t.w * t.h; k++) {
+      const v = t.bits[k] ? 0 : 255;
+      im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = v; im.data[k * 4 + 3] = 255;
+    }
+    ctx.putImageData(im, 0, 0);
+    const b = document.createElement("b"); b.textContent = i + 1;
+    d.append(c, b); box.appendChild(d);
+  });
+}
+
+function initIntake() {
+  $("clear").addEventListener("click", () => {
+    state.tiles = []; state.res = null; state.decoded = [];
+    $("thumbs").innerHTML = ""; $("count").textContent = "0";
+    $("run").disabled = true; $("mappanel").hidden = true;
+    $("stage").innerHTML = '<p class="empty">Kết quả ghép sẽ hiện ở đây.</p>';
+    $("payload").value = ""; $("decstate").textContent = ""; $("decnote").textContent = "";
+    ["r-ver", "r-mod", "r-size", "r-ec", "r-mask", "r-fmt", "r-err"].forEach(k => $(k).textContent = "—");
+    $("dlpng").disabled = $("dlsvg").disabled = true;
+    ["prev", "next", "seams"].forEach(k => $(k).hidden = true);
+    $("pageinfo").textContent = ""; $("badge").innerHTML = "";
+    resetLog(); log("Đã xoá.");
+  });
+  const drop = $("drop");
+  drop.addEventListener("click", () => $("file").click());
+  drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } });
+  $("file").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+  ["dragenter", "dragover"].forEach(k => document.addEventListener(k, e => { e.preventDefault(); drop.classList.add("hot"); }));
+  ["dragleave", "drop"].forEach(k => document.addEventListener(k, e => { e.preventDefault(); if (k === "drop" || e.target === document.documentElement) drop.classList.remove("hot"); }));
+  document.addEventListener("drop", e => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+  window.addEventListener("paste", e => { if (e.clipboardData?.files?.length) addFiles(e.clipboardData.files); });
+}
+/* ===== src/ui/render.js ===== */
+
+
+// Vẽ kết quả, bảng thông số, bản đồ mảnh, và xuất PNG/SVG.
+
+function modsToCanvas(mods, M, scale) {
+  const c = document.createElement("canvas");
+  c.width = c.height = M * scale;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#000";
+  for (let r = 0; r < M; r++) for (let col = 0; col < M; col++)
+    if (mods[r * M + col]) ctx.fillRect(col * scale, r * scale, scale, scale);
+  return c;
+}
+
+function render() {
+  const res = state.res; if (!res) return;
+  const b = res.results[state.idx];
+  const scale = Math.max(2, Math.min(6, Math.floor(720 / b.M)));
+  const cv = modsToCanvas(b.mods, b.M, scale);
+
+  if (state.showSeams) {
+    const ctx = cv.getContext("2d");
+    const k = scale / res.moduleSize;
+    ctx.lineWidth = Math.max(1, scale / 3);
+    ctx.strokeStyle = "#CE3B2C";
+    ctx.font = `${Math.max(9, scale * 2)}px ui-monospace, monospace`;
+    ctx.textBaseline = "top";
+    for (const p of b.solution) {
+      ctx.strokeRect(p.x * k, p.y * k, p.w * k, p.h * k);
+      ctx.fillStyle = "rgba(206,59,44,.88)";
+      const label = TRANSFORM_NAMES[p.t];
+      const tw = ctx.measureText(label).width + 6;
+      ctx.fillRect(p.x * k + 2, p.y * k + 2, tw, scale * 2.4);
+      ctx.fillStyle = "#fff";
+      ctx.fillText(label, p.x * k + 5, p.y * k + 3);
+    }
+  }
+  const stage = $("stage"); stage.innerHTML = ""; stage.appendChild(cv);
+
+  $("r-ver").textContent = "v" + res.version;
+  $("r-mod").textContent = res.moduleSize + " px";
+  $("r-size").textContent = res.size + "²";
+  $("r-ec").textContent = b.format.ec || "—";
+  $("r-mask").textContent = b.format.mask === null ? "—" : b.format.mask;
+  $("r-err").textContent = Number.isFinite(b.errors) ? b.errors : "—";
+  $("r-fmt").innerHTML = b.format.strict
+    ? '<span class="tag good">cả hai bản sao</span>'
+    : b.format.valid
+      ? '<span class="tag">một bản sao</span>'
+      : '<span class="tag bad">không khớp</span>';
+
+  const n = res.results.length;
+  $("pageinfo").textContent = n > 1 ? `Lời giải ${state.idx + 1} / ${n}` : "Lời giải duy nhất";
+  $("prev").hidden = $("next").hidden = n < 2;
+  $("prev").disabled = state.idx === 0; $("next").disabled = state.idx === n - 1;
+  $("seams").hidden = false;
+  $("seams").textContent = state.showSeams ? "Ẩn đường cắt" : "Hiện đường cắt";
+  $("dlpng").disabled = $("dlsvg").disabled = false;
+
+  const dec = state.decoded[state.idx];
+  $("payload").value = dec || "";
+  const errs = b.errors;
+  $("decstate").innerHTML = !dec ? '<span class="tag bad">không đọc được</span>'
+    : errs === 0 ? '<span class="tag good">đọc được, không cần sửa lỗi</span>'
+    : Number.isFinite(errs) ? `<span class="tag">đọc được, đã sửa ${errs} ô</span>`
+    : '<span class="tag">đọc được qua trình duyệt</span>';
+  if (dec && n > 1) {
+    const distinct = new Set(state.decoded.filter(Boolean));
+    $("decnote").textContent = distinct.size === 1
+      ? "Nhiều cách ghép cùng hợp lệ về hình học nhưng đều cho ra một nội dung — nội dung này chắc chắn đúng."
+      : "Các lời giải cho ra nội dung khác nhau; hãy xem qua từng lời giải.";
+  } else if (dec && errs > 0) {
+    $("decnote").textContent = `Mã đọc được nhờ sửa ${errs} ô sai. Nếu bạn tin các mảnh đều nguyên vẹn thì con số này nên bằng 0 — khác 0 nghĩa là bản ghép có thể chưa chuẩn.`;
+  } else $("decnote").textContent = "";
+
+  $("badge").innerHTML = dec && b.errors === 0 ? '<span class="tag good">đã xác nhận</span>' : "";
+
+  // fragment map
+  const tb = $("maptable").querySelector("tbody"); tb.innerHTML = "";
+  const xs = [...new Set(b.solution.map(p => p.x))].sort((a, z) => a - z);
+  const ys = [...new Set(b.solution.map(p => p.y))].sort((a, z) => a - z);
+  [...b.solution].sort((a, z) => a.y - z.y || a.x - z.x).forEach(p => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${p.name}</td><td>C${xs.indexOf(p.x) + 1}, H${ys.indexOf(p.y) + 1}</td>`
+      + `<td>${p.x}, ${p.y}</td><td class="t">${TRANSFORM_NAMES[p.t]}</td>`;
+    tb.appendChild(tr);
+  });
+  $("mappanel").hidden = false;
+  const order = new Map(b.solution.map(p => [p.name, true]));
+  [...$("thumbs").children].forEach((el, i) => el.classList.toggle("solved", order.has(state.tiles[i].name)));
+}
+
+function initRender() {
+  $("prev").addEventListener("click", () => { state.idx = Math.max(0, state.idx - 1); render(); });
+  $("next").addEventListener("click", () => { state.idx = Math.min(state.res.results.length - 1, state.idx + 1); render(); });
+  $("seams").addEventListener("click", () => { state.showSeams = !state.showSeams; render(); });
+  
+  /* ---------- export ---------- */
+  $("dlpng").addEventListener("click", () => {
+    const b = state.res.results[state.idx];
+    const cv = modsToCanvas(b.mods, b.M, 8);
+    cv.toBlob(bl => download(bl, "qr-da-ghep.png"));
+  });
+  $("dlsvg").addEventListener("click", () => {
+    const b = state.res.results[state.idx], M = b.M;
+    let d = "";
+    for (let r = 0; r < M; r++) {
+      let run = 0;
+      for (let c = 0; c <= M; c++) {
+        const on = c < M && b.mods[r * M + c];
+        if (on) run++;
+        else if (run) { d += `M${c - run} ${r}h${run}v1h-${run}z`; run = 0; }
+      }
+    }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${M} ${M}" shape-rendering="crispEdges">`
+      + `<rect width="${M}" height="${M}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    download(new Blob([svg], { type: "image/svg+xml" }), "qr-da-ghep.svg");
+  });
+}
+/* ===== src/ui/zip.js ===== */
+// Bộ ghi ZIP tối giản (không nén) — đủ để đóng gói các mảnh đề.
+let CRC_TABLE = null;
+function crc32(buf) {
+  if (!CRC_TABLE) {
+    CRC_TABLE = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_TABLE[n] = c >>> 0; }
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ buf[i]) & 0xFF];
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+function makeZip(files) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+    const local = new Uint8Array(30 + name.length), dv = new DataView(local.buffer);
+    dv.setUint32(0, 0x04034b50, true); dv.setUint16(4, 20, true); dv.setUint16(6, 0, true);
+    dv.setUint16(8, 0, true); dv.setUint16(10, 0, true); dv.setUint16(12, 0x2821, true);
+    dv.setUint32(14, crc, true); dv.setUint32(18, size, true); dv.setUint32(22, size, true);
+    dv.setUint16(26, name.length, true); dv.setUint16(28, 0, true);
+    local.set(name, 30);
+    parts.push(local, f.data);
+
+    const cen = new Uint8Array(46 + name.length), cv = new DataView(cen.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0, true); cv.setUint16(10, 0, true); cv.setUint16(12, 0, true); cv.setUint16(14, 0x2821, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, size, true); cv.setUint32(24, size, true);
+    cv.setUint16(28, name.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true);
+    cv.setUint16(34, 0, true); cv.setUint16(36, 0, true); cv.setUint32(38, 0, true);
+    cv.setUint32(42, offset, true);
+    cen.set(name, 46);
+    central.push(cen);
+    offset += local.length + size;
+  }
+  const cdSize = central.reduce((a, b) => a + b.length, 0);
+  const end = new Uint8Array(22), ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(4, 0, true); ev.setUint16(6, 0, true);
+  ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true); ev.setUint16(20, 0, true);
+  return new Blob([...parts, ...central, end]);
+}
+
+/* ===== src/ui/viz.js ===== */
+
+
+// Phát lại quá trình tìm kiếm, kết thúc bằng lời giải hoàn chỉnh.
+
+const vz = { trace: [], i: 0, playing: false, cache: new Map(), ctx: null, scale: 1, W: 0, raf: 0 };
+
+function vizSetup(res) {
+  vz.cache.clear();
+  const raw = res.trace || [];
+  if (!raw.length) { $("vizpanel").hidden = true; return; }
+  // kết thúc bằng lời giải hoàn chỉnh, kể cả khi bản ghi bị cắt giữa chừng
+  const trace = raw.slice();
+  const best = res.results[0];
+  vz.truncated = raw.length >= 6000;
+  if (best) {
+    trace.push({ k: "clear" });
+    const idx = new Map(state.tiles.map((tl, i) => [tl.name, i]));
+    for (const p of [...best.solution].sort((a, b) => a.y - b.y || a.x - b.x))
+      trace.push({ k: "final", i: idx.get(p.name), t: p.t, x: p.x, y: p.y, w: p.w, h: p.h });
+  }
+  vz.trace = trace;
+  vz.W = res.W;
+  vz.scale = Math.min(1, 460 / res.W);
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(res.W * vz.scale); cv.height = cv.width;
+  vz.ctx = cv.getContext("2d");
+  const st = $("vizstage"); st.innerHTML = ""; st.appendChild(cv);
+  $("vizrange").max = vz.trace.length;
+  vz.reveal = vz.trace.findIndex(e => e.k === "clear");
+  $("vizrange").value = 0;
+  vz.i = 0; vizRedraw();
+  $("vizpanel").hidden = false;
+  const puts = raw.filter(e => e.k === "put").length;
+  const backs = raw.filter(e => e.k === "back").length;
+  const clash = raw.filter(e => e.k === "clash").length;
+  const cc = (res.candCounts || []).slice().sort((a, b) => a - b);
+  const ccTxt = cc.length <= 8 ? cc.join(", ")
+    : `ít nhất ${cc[0]}, trung vị ${cc[cc.length >> 1]}, nhiều nhất ${cc[cc.length - 1]}`;
+  $("vizstate").innerHTML = `<span class="tag">${raw.length} bước tìm kiếm</span>`;
+  $("viznote").textContent = `${puts} lần đặt mảnh, ${backs} lần quay lui, ${clash} lần bị từ chối vì module ở mép không khớp. `
+    + `Số vị trí hợp lệ mỗi mảnh sau khi lọc bằng khuôn: ${ccTxt}. `
+    + `Thuật toán luôn chọn mảnh còn ít lựa chọn nhất để đặt trước. `
+    + (vz.truncated ? "Bản ghi đã đạt giới hạn 6000 bước nên phần giữa bị lược; đoạn cuối dựng thẳng lời giải hoàn chỉnh."
+                    : "Đoạn cuối dựng lại lời giải hoàn chỉnh.");
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) vizPlay(true);
+  else vizRedraw();
+}
+
+function tileCanvas(i, t) {
+  const key = i + "|" + t;
+  if (vz.cache.has(key)) return vz.cache.get(key);
+  const src = state.tiles[i];
+  const v = applyTransform(src.bits, src.w, src.h, t);
+  const c = document.createElement("canvas");
+  c.width = v.w; c.height = v.h;
+  const ctx = c.getContext("2d");
+  const im = ctx.createImageData(v.w, v.h);
+  for (let k = 0; k < v.w * v.h; k++) {
+    const val = v.bits[k] ? 20 : 255;
+    im.data[k * 4] = im.data[k * 4 + 1] = im.data[k * 4 + 2] = val; im.data[k * 4 + 3] = 255;
+  }
+  ctx.putImageData(im, 0, 0);
+  vz.cache.set(key, c);
+  return c;
+}
+
+function vizRedraw() {
+  const ctx = vz.ctx, s = vz.scale, side = Math.round(vz.W * s);
+  ctx.fillStyle = "#E8EBE6"; ctx.fillRect(0, 0, side, side);
+  const box = e => {
+    const x0 = Math.round(e.x * s), y0 = Math.round(e.y * s);
+    return [x0, y0, Math.round((e.x + e.w) * s) - x0, Math.round((e.y + e.h) * s) - y0];
+  };
+  let lastClash = null, lastPut = null;
+  for (let k = 0; k < vz.i && k < vz.trace.length; k++) {
+    const e = vz.trace[k];
+    if (e.k === "put" || e.k === "final") {
+      const b = box(e);
+      ctx.drawImage(tileCanvas(e.i, e.t), b[0], b[1], b[2], b[3]);
+      lastPut = e; lastClash = null;
+    } else if (e.k === "back") {
+      const b = box(e);
+      ctx.fillStyle = "#E8EBE6"; ctx.fillRect(b[0], b[1], b[2], b[3]);
+      lastPut = null;
+    } else if (e.k === "clear") {
+      ctx.fillStyle = "#E8EBE6"; ctx.fillRect(0, 0, side, side);
+      lastPut = null; lastClash = null;
+    } else if (e.k === "clash") lastClash = e;
+  }
+  if (lastPut && vz.i < vz.trace.length) {
+    const b = box(lastPut);
+    ctx.strokeStyle = "#1D6A4F"; ctx.lineWidth = 2;
+    ctx.strokeRect(b[0] + 1, b[1] + 1, b[2] - 2, b[3] - 2);
+  }
+  if (lastClash) {
+    const tl = state.tiles[lastClash.i], v = applyTransform(tl.bits, tl.w, tl.h, lastClash.t);
+    const b = box({ x: lastClash.x, y: lastClash.y, w: v.w, h: v.h });
+    ctx.strokeStyle = "#CE3B2C"; ctx.lineWidth = 2;
+    ctx.strokeRect(b[0] + 1, b[1] + 1, b[2] - 2, b[3] - 2);
+  }
+  const e = vz.trace[Math.max(0, vz.i - 1)];
+  const what = !e ? "" :
+    e.k === "clear" ? (vz.truncated ? "bản ghi hết chỗ — dựng thẳng lời giải cuối cùng" : "dựng lại lời giải cuối cùng") :
+      e.k === "final" ? `lời giải: mảnh #${e.i + 1} (${TRANSFORM_NAMES[e.t]}) tại ${e.x}, ${e.y}` :
+        e.k === "put" ? `đặt mảnh #${e.i + 1} (${TRANSFORM_NAMES[e.t]}) tại ${e.x}, ${e.y}` :
+      e.k === "back" ? `gỡ mảnh #${e.i + 1} ra, thử hướng khác` :
+        e.k === "clash" ? `mảnh #${e.i + 1} bị loại: module ở mép không khớp mảnh đã đặt` :
+          e.k === "dead" ? "bí đường, quay lui" :
+            e.k === "sol" ? `ghép kín được — lời giải thứ ${e.n}` : "";
+  $("vizinfo").textContent = `Bước ${vz.i}/${vz.trace.length}` + (what ? " · " + what : "");
+}
+
+function vizPlay(on) {
+  vz.playing = on === undefined ? !vz.playing : on;
+  $("vizplay").textContent = vz.playing ? "Tạm dừng" : "Phát";
+  cancelAnimationFrame(vz.raf);
+  if (!vz.playing) return;
+  const step = () => {
+    if (!vz.playing) return;
+    const sp = +$("vizspeed").value;
+    vz.i = Math.min(vz.trace.length, vz.i + sp);
+    $("vizrange").value = vz.i;
+    vizRedraw();
+    if (vz.i >= vz.trace.length) { vizPlay(false); return; }
+    vz.raf = requestAnimationFrame(step);
+  };
+  if (vz.i >= vz.trace.length) vz.i = 0;
+  vz.raf = requestAnimationFrame(step);
+}
+
+function initViz() {
+  $("vizplay").addEventListener("click", () => vizPlay());
+  $("vizrange").addEventListener("input", e => { vizPlay(false); vz.i = +e.target.value; vizRedraw(); });
+}
+/* ===== src/ui/forge.js ===== */
+
+
+
+
+
+// Xưởng tạo đề: sinh QR, cắt lưới, xoay/lật, xuất file hoặc nạp thẳng vào bàn ghép.
+
+const forge = { qr: null, tiles: null, seed: 1 };
+
+function rndInt(n) { return Math.floor(Math.random() * n); }
+
+/** kích thước các đoạn khi cắt `total` px thành `parts` phần */
+function cutSizes(total, parts, mode, moduleSize) {
+  if (parts === 1) return [total];
+  const minSeg = Math.max(moduleSize * 3, Math.floor(total / (parts * 3)));
+  if (mode === "even") {
+    const base = Math.floor(total / parts), rem = total - base * parts;
+    const s = new Array(parts).fill(base);
+    for (let k = 0; k < rem; k++) s[(rndInt(parts) + k) % parts]++;
+    return s;
+  }
+  const wantOffset = p => mode !== "safe" || moduleSize === 1 || p % moduleSize !== 0;
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const cuts = new Set();
+    while (cuts.size < parts - 1) {
+      const p = minSeg + rndInt(total - 2 * minSeg);
+      if (wantOffset(p)) cuts.add(p);
+      if (cuts.size === 0 && attempt > 200) break;
+    }
+    const pts = [0, ...[...cuts].sort((a, b) => a - b), total];
+    const sizes = pts.slice(1).map((v, i) => v - pts[i]);
+    if (sizes.every(s => s >= minSeg)) return sizes;
+  }
+  // dự phòng: chia đều rồi đẩy lệch 1 px
+  const base = Math.floor(total / parts), s = new Array(parts).fill(base);
+  s[parts - 1] += total - base * parts;
+  return s;
+}
+
+function buildPuzzle() {
+  const text = $("gtext").value;
+  if (!text) throw new Error("Hãy nhập nội dung cần mã hoá.");
+  const moduleSize = Math.max(1, +$("gmodule").value);
+  const qr = makeQR(text, {
+    ec: $("gec").value,
+    version: +$("gver").value,
+    mask: +$("gmask").value,
+    quiet: Math.max(0, +$("gquiet").value)
+  });
+  // vẽ ra mảng pixel
+  const W = qr.M * moduleSize;
+  const px = new Uint8Array(W * W);
+  for (let r = 0; r < qr.M; r++) for (let c = 0; c < qr.M; c++) {
+    if (!qr.mods[r * qr.M + c]) continue;
+    for (let dy = 0; dy < moduleSize; dy++) {
+      const row = (r * moduleSize + dy) * W + c * moduleSize;
+      for (let dx = 0; dx < moduleSize; dx++) px[row + dx] = 1;
+    }
+  }
+  const rows = Math.max(1, +$("grows").value), cols = Math.max(1, +$("gcols").value);
+  const mode = $("gcut").value;
+  const colW = cutSizes(W, cols, mode, moduleSize);
+  const rowH = cutSizes(W, rows, mode, moduleSize);
+  const xs = [0], ys = [0];
+  colW.forEach(v => xs.push(xs[xs.length - 1] + v));
+  rowH.forEach(v => ys.push(ys[ys.length - 1] + v));
+
+  const nT = +$("gxform").value;
+  const tiles = [];
+  for (let ri = 0; ri < rows; ri++) for (let ci = 0; ci < cols; ci++) {
+    const w = colW[ci], h = rowH[ri], b = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) b[y * w + x] = px[(ys[ri] + y) * W + xs[ci] + x];
+    const t = nT === 1 ? 0 : rndInt(nT);
+    const v = applyTransform(b, w, h, t);
+    tiles.push({ w: v.w, h: v.h, bits: v.bits, truth: { col: ci + 1, row: ri + 1, t } });
+  }
+  if ($("gshuffle").checked)
+    for (let i = tiles.length - 1; i > 0; i--) { const j = rndInt(i + 1);[tiles[i], tiles[j]] = [tiles[j], tiles[i]]; }
+  tiles.forEach((t, i) => t.name = `manh-${String(i + 1).padStart(2, "0")}.png`);
+
+  const alignedCuts = [...xs.slice(1, -1), ...ys.slice(1, -1)].filter(p => p % moduleSize === 0).length;
+  return { qr, px, W, moduleSize, tiles, colW, rowH, alignedCuts };
+}
+
+function bitsToCanvas(bits, w, h, scale) {
+  const c = document.createElement("canvas");
+  c.width = w * scale; c.height = h * scale;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#000";
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+    if (bits[y * w + x]) ctx.fillRect(x * scale, y * scale, scale, scale);
+  return c;
+}
+
+function showPuzzle() {
+  const f = forge.puzzle;
+  $("gpreview").hidden = false;
+  const box = $("gwholebox"); box.innerHTML = "";
+  box.appendChild(bitsToCanvas(f.px, f.W, f.W, 1));
+  const th = $("gthumbs"); th.innerHTML = "";
+  f.tiles.forEach((t, i) => {
+    const d = document.createElement("div");
+    d.className = "th"; d.title = `${t.name} · ${t.w}×${t.h} · ${TRANSFORM_NAMES[t.truth.t]}`;
+    d.appendChild(bitsToCanvas(t.bits, t.w, t.h, 1));
+    const b = document.createElement("b"); b.textContent = i + 1;
+    d.appendChild(b); th.appendChild(d);
+  });
+  $("gcount").textContent = `· ${f.tiles.length} mảnh`;
+  const q = f.qr;
+  $("forgestate").innerHTML = `<span class="tag good">v${q.version} · ${q.ec} · mặt nạ ${q.mask} · ${f.W}×${f.W}px</span>`;
+  $("ghint").innerHTML = f.alignedCuts === 0
+    ? "Mọi đường cắt đều xuyên qua module — bài này giải được chắc chắn."
+    : `<strong>${f.alignedCuts}</strong> đường cắt trùng biên module — bài có thể có nhiều lời giải khác nhau.`;
+  ["gfeed", "gzip", "gwhole"].forEach(k => $(k).disabled = false);
+}
+
+function canvasBytes(c) {
+  return new Promise(res => c.toBlob(async b => res(new Uint8Array(await b.arrayBuffer())), "image/png"));
+}
+
+function initForge() {
+  (function fillVersions() {
+    const s = $("gver");
+    for (let v = 1; v <= 40; v++) { const o = document.createElement("option"); o.value = o.textContent = v; s.appendChild(o); }
+  })();
+  $("gmake").addEventListener("click", () => {
+    try { forge.puzzle = buildPuzzle(); showPuzzle(); }
+    catch (e) { $("forgestate").innerHTML = `<span class="tag bad">${e.message}</span>`; }
+  });
+  
+  $("grandom").addEventListener("click", () => {
+    const words = ["ghep", "manh", "qr", "bi-mat", "hoa-tiet", "module", "guong", "xoay", "lat", "khuon"];
+    const pick = () => words[rndInt(words.length)];
+    $("gtext").value = `PUZZLE-${Date.now().toString(36).toUpperCase()}{${pick()}_${pick()}_${pick()}}`;
+    $("gec").value = ["L", "M", "Q", "H"][rndInt(4)];
+    $("gver").value = "0";
+    $("gmask").value = "-1";
+    $("gmodule").value = 2 + rndInt(3);
+    $("gquiet").value = 4;
+    const n = 2 + rndInt(3);
+    $("grows").value = n; $("gcols").value = n;
+    $("gcut").value = "safe";
+    $("gxform").value = "8";
+    $("gshuffle").checked = true;
+    $("gmake").click();
+  });
+  
+  $("gfeed").addEventListener("click", () => {
+    const f = forge.puzzle; if (!f) return;
+    state.tiles = f.tiles.map(t => ({ name: t.name, w: t.w, h: t.h, bits: t.bits }));
+    renderThumbs();
+    $("count").textContent = state.tiles.length;
+    $("run").disabled = state.tiles.length < 2;
+    resetLog(); log(`Đã nhận ${state.tiles.length} mảnh từ xưởng tạo đề.`);
+    showPane("solve");
+  $("run").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  $("gwhole").addEventListener("click", async () => {
+    const f = forge.puzzle;
+    const bytes = await canvasBytes(bitsToCanvas(f.px, f.W, f.W, 1));
+    download(new Blob([bytes], { type: "image/png" }), "qr-goc.png");
+  });
+  $("gzip").addEventListener("click", async () => {
+    const f = forge.puzzle;
+    $("gzip").disabled = true;
+    const files = [];
+    for (const t of f.tiles) files.push({ name: t.name, data: await canvasBytes(bitsToCanvas(t.bits, t.w, t.h, 1)) });
+    const info = `Đề ghép mảnh QR
+  Nội dung: ${$("gtext").value}
+  QR: version ${f.qr.version}, sửa lỗi ${f.qr.ec}, mặt nạ ${f.qr.mask}
+  Ảnh gốc: ${f.W}x${f.W} px, ${f.moduleSize} px mỗi module, viền trắng ${f.qr.quiet} module
+  Lưới cắt: ${f.rowH.length} hàng x ${f.colW.length} cột
+  Chiều rộng các cột: ${f.colW.join(", ")}
+  Chiều cao các hàng: ${f.rowH.join(", ")}
+  Số đường cắt trùng biên module: ${f.alignedCuts}
+  `;
+    files.push({ name: "thong-tin.txt", data: new TextEncoder().encode(info) });
+    download(new Blob([makeZip(files)], { type: "application/zip" }), "de-ghep-qr.zip");
+    $("gzip").disabled = false;
+  });
+  $("gtoggle").addEventListener("click",()=>{const b=$("fbody");b.hidden=!b.hidden;$("gtoggle").textContent=b.hidden?"hiện":"ẩn";});
+}
+/* ===== src/ui/solve.js ===== */
+
+
+
+
+// Điều phối việc ghép: ưu tiên chạy trong Web Worker, có nút dừng và thanh trạng thái.
+
+async function decodeAll() {
+  const res = state.res;
+  state.decoded = res.results.map(b => b.decoded);
+  const readable = state.decoded.filter(Boolean).length;
+  if (readable) return;
+  // dự phòng: nhờ trình duyệt đọc nếu bộ giải mã nội bộ bó tay
+  if (!("BarcodeDetector" in window)) return;
+  try {
+    const sup = await BarcodeDetector.getSupportedFormats();
+    if (!sup.includes("qr_code")) return;
+    const det = new BarcodeDetector({ formats: ["qr_code"] });
+    for (let i = 0; i < res.results.length && i < 20; i++) {
+      const out = await det.detect(modsToCanvas(res.results[i].mods, res.results[i].M, 3));
+      if (out && out.length) { state.decoded[i] = out[0].rawValue; res.results[i].viaBrowser = true; }
+    }
+    if (state.decoded.some(Boolean)) log("Bộ đọc của trình duyệt giải mã được.", "ok");
+  } catch (e) { /* bỏ qua */ }
+}
+
+const WORKER_GLUE = `
+self.onmessage = e => {
+  const d = e.data;
+  try {
+    const res = solve(d.tiles, Object.assign({}, d.opts, {
+      log: m => self.postMessage({ type: "log", msg: m }),
+      onStage: s => self.postMessage({ type: "stage", s })
+    }));
+    for (const r of res.results) delete r.px;
+    self.postMessage({ type: "done", res: res });
+  } catch (err) {
+    self.postMessage({ type: "error", msg: err.message });
+  }
+};`;
+
+// Bản nhiều file dùng worker kiểu module; bản gộp một file không có URL để trỏ tới,
+// nên bộ gộp thay đoạn đánh dấu dưới đây bằng null và ta rơi về worker dựng từ Blob.
+const WORKER_URL = null;
+
+let solveWorker = null, workerUsable = null;
+
+function spawnWorker() {
+  if (workerUsable === false) return null;
+  try {
+    // Bản gộp một file không có URL để trỏ tới, nên dựng worker từ Blob chứa sẵn mã lõi.
+    const w = WORKER_URL
+      ? new Worker(WORKER_URL, { type: "module" })
+      : new Worker(URL.createObjectURL(new Blob([globalThis.__QR_CORE_SRC__, WORKER_GLUE],
+          { type: "application/javascript" })));
+    workerUsable = true;
+    return w;
+  } catch (e) { workerUsable = false; return null; }
+}
+
+function setBusy(on, msg) {
+  $("run").disabled = on || state.tiles.length < 2;
+  $("cancel").hidden = !on;
+  $("status").hidden = !msg;
+  $("status").textContent = msg || "";
+}
+
+async function runSolve() {
+  resetLog();
+  state.res = null; state.decoded = []; state.idx = 0; state.showSeams = false;
+  $("badge").innerHTML = ""; $("mappanel").hidden = true; $("vizpanel").hidden = true;
+  const opts = {
+    allowMirror: $("mirror").checked,
+    tolerance: Math.max(0, +$("tol").value) / 100,
+    maxSolutions: Math.max(1, +$("cap").value),
+    timeoutMs: Math.max(0, +$("tmo").value) * 1000,
+    trace: $("viz").checked
+  };
+  if (+$("mod").value > 0) opts.moduleSize = +$("mod").value;
+  if (+$("quiet").value >= 0) opts.preferQuiet = +$("quiet").value;
+
+  setBusy(true, "Đang chuẩn bị…");
+  const t0 = performance.now();
+
+  const finish = async res => {
+    log(`Xong trong ${Math.round(performance.now() - t0)} ms.`, "ok");
+    if (res.timedOut)
+      log("Đã chạm hạn giờ nên chưa duyệt hết. Nếu kết quả chưa đúng, hãy tăng hạn giờ hoặc số lời giải tối đa.", "err");
+    if (res.alignedOffsets > 0)
+      log("Cảnh báo: có đường cắt rơi đúng vào biên module. Hai mảnh kề nhau khi đó không chia chung module nào, nên mất ràng buộc mạnh nhất và bài có thể có rất nhiều cách ghép hợp lệ. Nếu chưa ra kết quả, hãy tăng “Số lời giải tối đa”.", "err");
+    state.res = res;
+    await decodeAll();
+    setBusy(false, "");
+    render();
+    vizSetup(res);
+  };
+  const fail = msg => {
+    log(msg, "err");
+    setBusy(false, "");
+    $("stage").innerHTML = `<p class="empty">${msg}</p>`;
+  };
+
+  const w = spawnWorker();
+  if (w) {
+    solveWorker = w;
+    w.onmessage = ev => {
+      const d = ev.data;
+      if (d.type === "log") log(d.msg);
+      else if (d.type === "stage") {
+        if (d.s.phase === "geometry") setBusy(true, `Ảnh gốc ${d.s.W}×${d.s.W} px · ${d.s.total} module — đang dò vị trí…`);
+        else setBusy(true, `Đang duyệt ${d.s.nodes.toLocaleString("vi-VN")} nhánh · ${d.s.found} lời giải`);
+      } else if (d.type === "done") { w.terminate(); solveWorker = null; finish(d.res); }
+      else if (d.type === "error") { w.terminate(); solveWorker = null; fail(d.msg); }
+    };
+    w.onerror = () => { w.terminate(); solveWorker = null; workerUsable = false; fail("Không chạy được luồng nền, hãy thử lại."); };
+    w.postMessage({ tiles: state.tiles, opts });
+  } else {
+    log("Trình duyệt không cho mở luồng nền khi mở file trực tiếp — chạy trên luồng chính, giao diện sẽ đứng vài giây.", "err");
+    setBusy(true, "Đang ghép trên luồng chính…");
+    await new Promise(r => setTimeout(r, 60));
+    try { finish(solve(state.tiles, Object.assign({}, opts, { log }))); }
+    catch (e) { fail(e.message); }
+  }
+}
+
+function initSolve() {
+  $("run").addEventListener("click", runSolve);
+  $("cancel").addEventListener("click", () => {
+    if (solveWorker) { solveWorker.terminate(); solveWorker = null; }
+    setBusy(false, "");
+    log("Đã dừng theo yêu cầu.", "err");
+  });
+}
+/* ===== src/ui/main.js ===== */
+
+
+
+
+
+
+initTabs();
+initIntake();
+initRender();
+initForge();
+initSolve();
+initViz();
+
+</script>
+</body>
+</html>

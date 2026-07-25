@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bàn ghép QR — tạo, cắt và ghép lại mã QR</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body data-pane="solve">
+<div class="wrap">
+<header>
+  <p class="eyebrow">Công cụ giải đố · ảnh tĩnh · chạy hoàn toàn trong trình duyệt</p>
+  <h1>Bàn ghép QR</h1>
+  <p class="lede">Tạo một mã QR, cắt nhỏ, xoay và lật ngẫu nhiên — rồi ghép ngược lại. Trang tự suy ra cỡ module và phiên bản QR, dùng các hoa văn cố định của chuẩn QR làm khuôn để đặt từng mảnh, và tự giải mã kết quả bằng bộ đọc Reed–Solomon viết sẵn trong trang.</p>
+</header>
+
+<nav class="tabbar" role="tablist" aria-label="Chuyển khu vực">
+  <button role="tab" data-pane="forge" aria-selected="false">Tạo đề</button>
+  <button role="tab" data-pane="solve" aria-selected="true">Giải đề</button>
+</nav>
+
+<div id="pane-forge">
+<section class="panel forge" id="forge">
+  <h2>Xưởng tạo đề <span><span id="forgestate"></span> <button id="gtoggle" class="mini">ẩn</button></span></h2>
+  <div id="fbody">
+  <div class="fgrid">
+    <div class="fcol">
+      <label class="flab" for="gtext">Nội dung mã hoá</label>
+      <textarea id="gtext" rows="3">TTHL-A05{ghep_manh_qr}</textarea>
+      <div class="field"><label for="gec">Mức sửa lỗi</label>
+        <select id="gec"><option>L</option><option selected>M</option><option>Q</option><option>H</option></select></div>
+      <div class="field"><label for="gver">Version</label>
+        <select id="gver"><option value="0">tự động</option></select></div>
+      <div class="field"><label for="gmask">Mặt nạ</label>
+        <select id="gmask"><option value="-1">tự động</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option></select></div>
+    </div>
+    <div class="fcol">
+      <div class="field"><label for="gmodule">Cỡ module (px)</label><input id="gmodule" type="number" min="1" max="12" value="3"></div>
+      <div class="field"><label for="gquiet">Viền trắng (module)</label><input id="gquiet" type="number" min="0" max="8" value="4"></div>
+      <div class="field"><label for="grows">Số hàng</label><input id="grows" type="number" min="1" max="8" value="4"></div>
+      <div class="field"><label for="gcols">Số cột</label><input id="gcols" type="number" min="1" max="8" value="4"></div>
+    </div>
+    <div class="fcol">
+      <div class="field"><label for="gcut">Kiểu cắt</label>
+        <select id="gcut">
+          <option value="safe" selected>lệch biên module</option>
+          <option value="random">ngẫu nhiên tự do</option>
+          <option value="even">chia đều</option>
+        </select></div>
+      <div class="field"><label for="gxform">Biến đổi mảnh</label>
+        <select id="gxform">
+          <option value="8" selected>xoay + lật</option>
+          <option value="4">chỉ xoay</option>
+          <option value="1">giữ nguyên</option>
+        </select></div>
+      <div class="field"><label for="gshuffle">Xáo thứ tự mảnh</label><input id="gshuffle" type="checkbox" checked></div>
+      <p class="hint" id="ghint">Kiểu cắt “lệch biên module” đảm bảo mọi đường cắt đi xuyên qua module, nhờ đó bài luôn có lời giải duy nhất.</p>
+    </div>
+  </div>
+  <div class="frow">
+    <button id="gmake">Tạo &amp; cắt</button>
+    <button id="grandom" class="ghost">Ngẫu nhiên toàn bộ</button>
+    <button id="gfeed" class="ghost" disabled>Đưa vào bàn ghép</button>
+    <button id="gzip" class="ghost" disabled>Tải ZIP các mảnh</button>
+    <button id="gwhole" class="ghost" disabled>Tải QR gốc</button>
+  </div>
+  <div id="gpreview" hidden>
+    <div class="gsplit">
+      <div><p class="flab">Mã gốc</p><div class="gwhole" id="gwholebox"></div></div>
+      <div><p class="flab">Các mảnh đã cắt <span id="gcount"></span></p><div id="gthumbs"></div></div>
+    </div>
+  </div>
+  </div>
+</section>
+
+</div>
+
+<div id="pane-solve">
+<div class="cols">
+<!-- ================= LEFT RAIL ================= -->
+<div>
+  <section class="panel">
+    <h2>Mảnh ghép <span id="count">0</span></h2>
+    <div id="drop" tabindex="0" role="button" aria-label="Chọn hoặc thả các mảnh ảnh">
+      <strong>Thả các mảnh vào đây</strong>
+      <em>hoặc bấm để chọn · PNG, GIF, BMP, JPG</em>
+    </div>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+    <div id="thumbs"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Tham số</h2>
+    <div class="field"><label for="mod">Cỡ module (px)</label><input id="mod" type="number" min="0" value="0" placeholder="tự động"></div>
+    <div class="field"><label for="quiet">Viền trắng (module)</label><input id="quiet" type="number" min="-1" value="-1" placeholder="tự động"></div>
+    <div class="field"><label for="mirror">Cho phép mảnh bị lật</label><input id="mirror" type="checkbox" checked></div>
+    <div class="field"><label for="tol">Sai số cho phép (%)</label><input id="tol" type="number" min="0" max="20" step="0.5" value="0"></div>
+    <div class="field"><label for="cap">Số lời giải tối đa</label><input id="cap" type="number" min="1" max="50000" value="2000"></div>
+    <div class="field"><label for="tmo">Hạn giờ (giây)</label><input id="tmo" type="number" min="0" max="600" value="20"></div>
+    <div class="field"><label for="viz">Ghi diễn tiến để xem lại</label><input id="viz" type="checkbox"></div>
+    <button id="run" disabled>Ghép lại</button>
+    <button id="cancel" class="ghost" hidden>Dừng</button>
+    <p class="status" id="status" hidden></p>
+    <button id="clear" class="ghost">Xoá hết</button>
+  </section>
+
+  <section class="panel">
+    <h2>Nhật ký</h2>
+    <pre id="log">Chưa có mảnh nào.</pre>
+  </section>
+</div>
+
+<!-- ================= RIGHT ================= -->
+<div>
+  <section class="panel board">
+    <div class="frame"></div>
+    <h2>Kết quả <span id="badge"></span></h2>
+    <div id="stage"><p class="empty">Kết quả ghép sẽ hiện ở đây.</p></div>
+    <div class="pager">
+      <span id="pageinfo"></span>
+      <span>
+        <button id="prev" class="ghost" hidden>‹ trước</button>
+        <button id="next" class="ghost" hidden>sau ›</button>
+        <button id="seams" class="ghost" hidden>Hiện đường cắt</button>
+      </span>
+    </div>
+    <div class="row2">
+      <button id="dlpng" class="ghost" disabled>Tải PNG</button>
+      <button id="dlsvg" class="ghost" disabled>Tải SVG</button>
+    </div>
+  </section>
+
+  <section class="panel" id="vizpanel" hidden>
+    <h2>Diễn tiến ghép <span id="vizstate"></span></h2>
+    <div id="vizstage"></div>
+    <input id="vizrange" type="range" min="0" max="0" value="0">
+    <div class="pager">
+      <span id="vizinfo"></span>
+      <span>
+        <button id="vizplay" class="ghost">Phát</button>
+        <select id="vizspeed"><option value="1">chậm</option><option value="6" selected>vừa</option><option value="30">nhanh</option></select>
+      </span>
+    </div>
+    <p class="note" id="viznote"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Thông số mã</h2>
+    <dl class="readout" id="readout">
+      <div><dt>Phiên bản</dt><dd id="r-ver">—</dd></div>
+      <div><dt>Cỡ module</dt><dd id="r-mod">—</dd></div>
+      <div><dt>Số module</dt><dd id="r-size">—</dd></div>
+      <div><dt>Mức sửa lỗi</dt><dd id="r-ec">—</dd></div>
+      <div><dt>Mặt nạ</dt><dd id="r-mask">—</dd></div>
+      <div><dt>Format info</dt><dd id="r-fmt">—</dd></div>
+      <div><dt>Ô phải sửa lỗi</dt><dd id="r-err">—</dd></div>
+    </dl>
+  </section>
+
+  <section class="panel">
+    <h2>Nội dung giải mã <span id="decstate"></span></h2>
+    <textarea id="payload" readonly placeholder="Nội dung của mã sẽ hiện ở đây sau khi ghép."></textarea>
+    <p class="note" id="decnote"></p>
+  </section>
+
+  <section class="panel" id="mappanel" hidden>
+    <h2>Bản đồ ghép</h2>
+    <table id="maptable"><thead><tr><th>Mảnh</th><th>Cột, hàng</th><th>Toạ độ px</th><th>Phép biến đổi</th></tr></thead><tbody></tbody></table>
+  </section>
+</div>
+</div>
+
+</div>
+</div>
+
+<footer>
+Cách hoạt động: tổng diện tích các mảnh cho ra cạnh ảnh gốc; độ dài các đoạn đen/trắng cho ra cỡ module; từ đó suy ra phiên bản QR. Ba ô định vị, các ô căn chỉnh, hàng cột timing và viền trắng tạo thành một khuôn cố định — mỗi mảnh chỉ khớp khuôn ở vài vị trí. Ràng buộc quyết định là <em>mỗi module phải đồng nhất</em>: khi đường cắt rơi vào giữa một module, hai mảnh kề nhau buộc phải có cùng màu ở đó. Cuối cùng, format info của QR được dùng để loại các cách ghép còn sót.
+</footer>
+</div>
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

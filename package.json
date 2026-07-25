@@ -1,0 +1,10 @@
+{
+  "name": "qr-jigsaw",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tools/build.mjs && node tools/test-core.cjs && node tools/test-solver.cjs"
+  }
+}
