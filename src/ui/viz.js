@@ -106,6 +106,7 @@ function vizRedraw() {
         e.k === "put" ? `đặt mảnh #${e.i + 1} (${TRANSFORM_NAMES[e.t]}) tại ${e.x}, ${e.y}` :
       e.k === "back" ? `gỡ mảnh #${e.i + 1} ra, thử hướng khác` :
         e.k === "clash" ? `mảnh #${e.i + 1} bị loại: module ở mép không khớp mảnh đã đặt` :
+          e.k === "skip" ? `bỏ qua mảnh #${e.i + 1} — coi như không thuộc đề` :
           e.k === "dead" ? "bí đường, quay lui" :
             e.k === "sol" ? `ghép kín được — lời giải thứ ${e.n}` : "";
   $("vizinfo").textContent = `Bước ${vz.i}/${vz.trace.length}` + (what ? " · " + what : "");

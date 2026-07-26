@@ -58,13 +58,19 @@ export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tol
 /* ---------- step 6: exact cover + module-uniformity search ---------- */
 export function search(cands, W, moduleSize, opts = {}) {
   const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
-          onSolution = null, onStage = null } = opts;
+          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0 } = opts;
   const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
   const modsPerSide = W / moduleSize;
   const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
   const placed = new Array(cands.length).fill(null);
   const rects = [];
   const solutions = [];
+  // giá trị canh cho ô "đã quyết định bỏ mảnh này"; để trong hàm để không đụng phạm vi gộp chung
+  const SKIP = { skip: true };
+  const tileArea = cands.map(c => c.tile.w * c.tile.h);
+  const totalArea = tileArea.reduce((a, b) => a + b, 0);
+  const needArea = minCoverage * W * W;
+  let skipsUsed = 0, skippedArea = 0;
   let nodes = 0, exhausted = true, stop = false, backtracks = 0, timedOut = false;
 
   const rec = ev => { if (trace && trace.length < traceCap) trace.push(ev); };
@@ -93,12 +99,19 @@ export function search(cands, W, moduleSize, opts = {}) {
       if (onStage) onStage({ phase: "search", nodes, found: solutions.length });
     }
     if (depth === cands.length) {
-      const sol = placed.map((c, i) => ({ name: cands[i].tile.name, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h }));
+      const sol = [];
+      for (let i = 0; i < cands.length; i++) {
+        const c = placed[i];
+        if (c === SKIP) continue;
+        sol.push({ name: cands[i].tile.name, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h });
+      }
       solutions.push(sol);
       rec({ k: "sol", n: solutions.length });
       if (onSolution && onSolution(sol) === "stop") stop = true;
       return;
     }
+    // bỏ thêm mảnh nữa thì phần phủ được không còn đủ để giải mã
+    if (totalArea - skippedArea < needArea) return;
     let pick = -1, best = Infinity, bestList = null;
     for (let i = 0; i < cands.length; i++) {
       if (placed[i]) continue;
@@ -113,7 +126,12 @@ export function search(cands, W, moduleSize, opts = {}) {
       best = free.length; pick = i; bestList = free;
       if (best === 0) break;
     }
-    if (pick < 0 || best === 0) { if (pick >= 0) rec({ k: "dead", i: pick, d: depth }); return; }
+    if (pick < 0) return;
+    if (best === 0) {
+      rec({ k: "dead", i: pick, d: depth });
+      if (skipsUsed >= maxSkip) return;
+      bestList = [];        // không đặt được ở đâu cả, chỉ còn nước bỏ qua
+    }
     for (const c of bestList) {
       const undo = commit(c);
       if (!undo) { rec({ k: "clash", i: pick, t: c.t, x: c.x, y: c.y, d: depth }); continue; }
@@ -125,6 +143,12 @@ export function search(cands, W, moduleSize, opts = {}) {
       if (stop || solutions.length >= maxSolutions || nodes > maxNodes) return;
       backtracks++;
       rec({ k: "back", i: pick, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
+    }
+    if (skipsUsed < maxSkip && !stop && solutions.length < maxSolutions) {
+      skipsUsed++; skippedArea += tileArea[pick]; placed[pick] = SKIP;
+      rec({ k: "skip", i: pick, d: depth });
+      recurse(depth + 1);
+      placed[pick] = null; skippedArea -= tileArea[pick]; skipsUsed--;
     }
   }
   recurse(0);
