@@ -25,10 +25,10 @@ export function rsSyndromes(msg, nsym) {
   for (let i = 0; i < nsym; i++) s.push(polyEval(msg, gfPow(2, i)));
   return s;
 }
-export function rsErrorLocator(synd, nsym) {
+export function rsErrorLocator(synd, nsym, eraseCount = 0) {
   let errLoc = [1], oldLoc = [1];
-  const shift = synd.length - nsym;
-  for (let i = 0; i < nsym; i++) {
+  const shift = synd.length > nsym ? synd.length - nsym : 0;
+  for (let i = 0; i < nsym - eraseCount; i++) {
     const K = i + shift;
     let delta = synd[K];
     for (let j = 1; j < errLoc.length; j++) delta ^= gfMul(errLoc[errLoc.length - 1 - j], synd[K - j]);
@@ -72,17 +72,40 @@ export function rsCorrect(msgIn, synd, errPos) {
   }
   return polyAdd(msg, E);
 }
-export function rsDecodeBlock(block, nsym) {
-  const synd = rsSyndromes(block, nsym);
-  if (synd.every(v => v === 0)) return { data: Array.from(block), errors: 0 };
-  const errLoc = rsErrorLocator(synd, nsym);
-  if (errLoc.length - 1 > nsym / 2) return null;
-  const pos = rsErrorPositions(errLoc.slice().reverse(), block.length);
-  if (!pos) return null;
-  const fixed = rsCorrect(block, synd, pos);
+/** syndrome đã khử phần do các ô bị xoá gây ra, để Berlekamp–Massey chỉ còn phải tìm lỗi thật */
+export function rsForneySyndromes(synd, erasePos, nmess) {
+  const fsynd = synd.slice(1);
+  for (const p of erasePos) {
+    const x = gfPow(2, nmess - 1 - p);
+    for (let j = 0; j < fsynd.length - 1; j++) fsynd[j] = gfMul(fsynd[j], x) ^ fsynd[j + 1];
+  }
+  return fsynd;
+}
+export function rsDecodeBlock(block, nsym, erasePos = []) {
+  if (erasePos.length > nsym) return null;
+  const work = Array.from(block);
+  for (const p of erasePos) work[p] = 0;      // giá trị không quan trọng, vị trí mới quan trọng
+  const synd = rsSyndromes(work, nsym);
+  if (synd.every(v => v === 0)) return { data: work, errors: 0, erasures: 0 };
+
+  let pos = erasePos.slice();
+  if (erasePos.length < nsym) {
+    const fsynd = rsForneySyndromes(synd, erasePos, work.length);
+    const errLoc = rsErrorLocator(fsynd, nsym, erasePos.length);
+    const nerr = errLoc.length - 1;
+    if (2 * nerr + erasePos.length > nsym) return null;
+    if (nerr > 0) {
+      const ep = rsErrorPositions(errLoc.slice().reverse(), work.length);
+      if (!ep) return null;
+      pos = pos.concat(ep);
+    }
+  }
+  if (!pos.length) return null;
+  if (new Set(pos).size !== pos.length) return null;   // lỗi trùng vị trí xoá thì đa thức định vị hỏng
+  const fixed = rsCorrect(work, synd, pos);
   if (!fixed) return null;
   if (!rsSyndromes(fixed, nsym).every(v => v === 0)) return null;
-  return { data: fixed, errors: pos.length };
+  return { data: fixed, errors: pos.length - erasePos.length, erasures: erasePos.length };
 }
 
 /* ---------- đọc bit stream ---------- */
