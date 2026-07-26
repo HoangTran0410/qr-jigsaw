@@ -76,5 +76,19 @@ function run(tileSet, opts) {
   check(trace.some(e => e.k === 'skip'), 'trace phải ghi nhận sự kiện skip');
 }
 
+// 6. cắt tỉa độ phủ phải chặn cả quyết định bỏ mảnh cuối cùng, không chỉ các bước giữa
+{
+  const bare = [{ tile: { name: 'a', w: 1, h: 1 }, list: [] },
+                { tile: { name: 'b', w: 1, h: 3 }, list: [] }];   // tổng diện tích 4
+  const r = L.search(bare, 1, 1, { maxSkip: 2, minCoverage: 2, timeoutMs: 5000 });
+  check(r.solutions.length === 0,
+    'cắt tỉa: bỏ hết mảnh thì độ phủ bằng 0, không được coi là lời giải');
+
+  // ngưỡng vừa đủ thì vẫn phải ra lời giải, để chắc là không cắt tỉa quá tay
+  const r2 = L.search(bare, 1, 1, { maxSkip: 2, minCoverage: 0, timeoutMs: 5000 });
+  check(r2.solutions.length > 0,
+    'cắt tỉa: minCoverage = 0 thì bỏ hết mảnh vẫn là lời giải hợp lệ');
+}
+
 console.log(`Tìm kiếm bỏ mảnh: ${pass} đạt, ${fail} hỏng`);
 process.exit(fail ? 1 : 0);

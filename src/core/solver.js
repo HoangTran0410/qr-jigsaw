@@ -98,6 +98,8 @@ export function search(cands, W, moduleSize, opts = {}) {
       if (Date.now() > deadline) { exhausted = false; timedOut = true; stop = true; return; }
       if (onStage) onStage({ phase: "search", nodes, found: solutions.length });
     }
+    // bỏ thêm mảnh nữa thì phần phủ được không còn đủ để giải mã
+    if (totalArea - skippedArea < needArea) return;
     if (depth === cands.length) {
       const sol = [];
       for (let i = 0; i < cands.length; i++) {
@@ -110,8 +112,6 @@ export function search(cands, W, moduleSize, opts = {}) {
       if (onSolution && onSolution(sol) === "stop") stop = true;
       return;
     }
-    // bỏ thêm mảnh nữa thì phần phủ được không còn đủ để giải mã
-    if (totalArea - skippedArea < needArea) return;
     let pick = -1, best = Infinity, bestList = null;
     for (let i = 0; i < cands.length; i++) {
       if (placed[i]) continue;
