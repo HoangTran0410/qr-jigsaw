@@ -59,6 +59,17 @@ for (const ec of ['L', 'M', 'Q', 'H']) {
     check(f.knownBits === 0 && f.strict === false && f.valid === false,
       `${ec}: mù hoàn toàn thì không được strict cũng không được valid`);
   }
+
+  // 5. chỉ còn vài bit → nhiều giá trị hợp lệ cùng khớp, phải báo không đọc được
+  {
+    const known = new Uint8Array(q.M * q.M).fill(1);
+    for (let i = 1; i < 30; i++) known[(cells[i][0] + q.quiet) * q.M + (cells[i][1] + q.quiet)] = 0;
+    const f = L.readFormat(q.mods, q.M, q.quiet, n, known);
+    check(f.knownBits === 1, `${ec}: chỉ chừa 1 bit thì knownBits phải là 1`);
+    check(f.ambiguous === true, `${ec}: 1 bit thì phải nhận ra là mơ hồ`);
+    check(f.valid === false && f.score === 0, `${ec}: mơ hồ thì không được báo valid`);
+    check(f.ec === null && f.mask === null, `${ec}: mơ hồ thì không được đoán ec/mask`);
+  }
 }
 
 console.log(`Format info: ${pass} đạt, ${fail} hỏng`);

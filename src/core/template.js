@@ -105,18 +105,22 @@ export function readFormat(mods, M, quiet, n, known = null) {
   }
 
   // thiếu ô: chấm cả 32 giá trị hợp lệ, chỉ tính trên bit đã biết
-  let best = null, bestDist = Infinity;
+  let best = null, bestDist = Infinity, ties = 0;
   for (let d5 = 0; d5 < 32; d5++) {
     const cw = formatCodeword(d5);
     const dist = popcount15((cw ^ A.val) & A.msk) + popcount15((cw ^ B.val) & B.msk);
-    if (dist < bestDist) { bestDist = dist; best = d5; }
+    if (dist < bestDist) { bestDist = dist; best = d5; ties = 1; }
+    else if (dist === bestDist) ties++;
   }
-  const usable = knownBits > 0 && bestDist === 0;
+  // còn quá ít bit thì nhiều giá trị hợp lệ cùng khớp; đoán bừa một cái sẽ cho mặt nạ
+  // sai và làm hỏng toàn bộ dữ liệu, nên thà báo không đọc được
+  const ambiguous = ties > 1;
+  const usable = knownBits > 0 && bestDist === 0 && !ambiguous;
   return {
     strict: false, valid: usable, score: usable ? 1 : 0,
     matchA: false, matchB: false, equal: false,
-    ec: knownBits === 0 ? null : EC[(best >> 3) & 3],
-    mask: knownBits === 0 ? null : (best & 7),
-    knownBits, fmtDist: knownBits === 0 ? 15 : bestDist
+    ec: usable ? EC[(best >> 3) & 3] : null,
+    mask: usable ? (best & 7) : null,
+    knownBits, fmtDist: knownBits === 0 ? 15 : bestDist, ambiguous
   };
 }
