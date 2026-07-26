@@ -134,6 +134,7 @@ export function search(cands, W, moduleSize, opts = {}) {
 /* ---------- step 7: assemble to module matrix ---------- */
 export function assemble(solution, cands, W, moduleSize) {
   const px = new Uint8Array(W * W);
+  const pxKnown = new Uint8Array(W * W);     // ô nào thật sự được một mảnh phủ lên
   const byName = new Map();
   for (const c of cands) byName.set(c.tile.name, c.tile);
   for (const p of solution) {
@@ -141,15 +142,19 @@ export function assemble(solution, cands, W, moduleSize) {
     const v = applyTransform(src.bits, src.w, src.h, p.t);
     for (let ty = 0; ty < v.h; ty++) {
       const g = (p.y + ty) * W + p.x, tRow = ty * v.w;
-      for (let tx = 0; tx < v.w; tx++) px[g + tx] = v.bits[tRow + tx];
+      for (let tx = 0; tx < v.w; tx++) { px[g + tx] = v.bits[tRow + tx]; pxKnown[g + tx] = 1; }
     }
   }
   const M = W / moduleSize;
   const mods = new Uint8Array(M * M);
+  const known = new Uint8Array(M * M);
   const half = (moduleSize / 2) | 0;
-  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++)
-    mods[r * M + c] = px[(r * moduleSize + half) * W + c * moduleSize + half];
-  return { px, mods, M };
+  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++) {
+    const i = (r * moduleSize + half) * W + c * moduleSize + half;
+    mods[r * M + c] = px[i];
+    known[r * M + c] = pxKnown[i];
+  }
+  return { px, pxKnown, mods, known, M };
 }
 
 /* ---------- orchestration ---------- */
@@ -184,19 +189,26 @@ export function solve(tiles, opts = {}) {
       const key = a.mods.join("");
       if (seenKeys.has(key)) return;
       seenKeys.add(key);
-      const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size) };
-      try { const d = decodeQR(a.mods, a.M, opt.quiet); item.decoded = d.text; item.errors = d.errors; }
-      catch (e) { item.decoded = null; item.errors = Infinity; }
+      const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size, a.known) };
+      try {
+        const d = decodeQR(a.mods, a.M, opt.quiet, a.known);
+        item.decoded = d.text; item.errors = d.errors;
+        item.erasures = d.erasures; item.margin = d.margin; item.blocks = d.blocks;
+      } catch (e) {
+        item.decoded = null; item.errors = Infinity; item.erasures = Infinity; item.margin = -Infinity; item.blocks = [];
+      }
       built.push(item);
-      if (item.errors === 0) return "stop";
+      // chỉ dừng sớm khi kết quả chắc chắn tuyệt đối: không phải sửa gì và không có ô nào phải đoán
+      if (item.errors === 0 && item.erasures === 0) return "stop";
     };
     const res = search(cands, geo.W, moduleSize,
       Object.assign({}, opts, { trace, onSolution, onStage: opts.onStage }));
     log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
         + (res.timedOut ? " (hết thời gian cho phép)" : ""));
     if (!built.length) { tried.push({ opt, reason: "không ghép kín được" }); continue; }
-    built.sort((x, y) => (x.errors - y.errors) || (y.format.score - x.format.score));
-    const clean = built.filter(b => b.errors === 0).length;
+    built.sort((x, y) => (x.errors - y.errors) || (y.margin - x.margin)
+                      || (y.format.score - x.format.score) || (x.format.fmtDist - y.format.fmtDist));
+    const clean = built.filter(b => b.errors === 0 && b.erasures === 0).length;
     const readable = built.filter(b => b.decoded !== null).length;
     log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} không cần sửa lỗi`);
     const usable = built.filter(b => b.decoded !== null);
