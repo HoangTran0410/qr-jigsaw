@@ -6,5 +6,8 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "test": "node tools/build.mjs && node tools/test-core.cjs && node tools/test-solver.cjs"
+  },
+  "devDependencies": {
+    "pngjs": "^7.0.0"
   }
 }
