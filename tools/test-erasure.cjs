@@ -88,5 +88,43 @@ for (const nsym of [10, 16, 26]) {
   }
 }
 
+/* ================= phần 2: erasure ở mức cả mã QR ================= */
+let pass2 = 0, fail2 = 0;
+const check2 = (cond, msg) => { if (cond) pass2++; else { fail2++; console.log('  HỎNG:', msg); } };
+
+for (const ec of ['L', 'M', 'Q', 'H']) {
+  const text = 'PHUC-HOI-QR-' + ec + '-0123456789';
+  const q = L.makeQR(text, { ec, quiet: 4 });
+
+  // không có mặt nạ → phải y hệt hôm nay
+  {
+    const d = L.decodeQR(q.mods, q.M, q.quiet);
+    check2(d.text === text && d.errors === 0 && d.erasures === 0,
+      `${ec}: không truyền known phải đọc đúng, 0 lỗi, 0 xoá`);
+    check2(d.margin > 0 && Array.isArray(d.blocks) && d.blocks.length > 0,
+      `${ec}: phải trả margin và blocks`);
+  }
+
+  // xoá một ô vuông side×side ở giữa, tăng dần tới khi gãy
+  let lastOk = 0;
+  for (let side = 1; side <= q.M - 2 * q.quiet; side++) {
+    const known = new Uint8Array(q.M * q.M).fill(1);
+    const r0 = ((q.M - side) >> 1), c0 = ((q.M - side) >> 1);
+    for (let r = r0; r < r0 + side; r++) for (let c = c0; c < c0 + side; c++) known[r * q.M + c] = 0;
+    let d = null;
+    try { d = L.decodeQR(q.mods, q.M, q.quiet, known); } catch (e) { d = null; }
+    // khẳng định quan trọng nhất: đọc ra cái gì thì cái đó phải đúng
+    check2(d === null || d.text === text, `${ec}: ô vuông ${side}×${side} không được trả chuỗi sai`);
+    if (d && d.text === text) {
+      lastOk = side;
+      check2(d.margin >= 0, `${ec}: ô vuông ${side}×${side} margin không được âm`);
+      check2(d.erasures > 0 || side === 0, `${ec}: ô vuông ${side}×${side} phải ghi nhận có ô bị xoá`);
+    }
+  }
+  check2(lastOk >= 3, `${ec}: phải chịu được ít nhất ô vuông 3×3 (chịu được tới ${lastOk})`);
+  console.log(`  ${ec}: chịu được ô vuông tối đa ${lastOk}×${lastOk} module`);
+}
+console.log(`Erasure ở mức cả mã QR: ${pass2} đạt, ${fail2} hỏng`);
+
 console.log(`Erasure ở mức khối RS: ${pass} đạt, ${fail} hỏng`);
-process.exit(fail ? 1 : 0);
+process.exit((fail + fail2) ? 1 : 0);

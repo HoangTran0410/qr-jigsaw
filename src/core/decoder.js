@@ -165,7 +165,7 @@ export function readSegments(bytes, version) {
 }
 
 /* ---------- giải mã một ma trận ---------- */
-export function decodeQR(mods, M, quiet) {
+export function decodeQR(mods, M, quiet, known = null) {
   const n = M - 2 * quiet;
   if ((n - 17) % 4 !== 0) throw new Error("kích thước không hợp lệ");
   const version = (n - 17) / 4;
@@ -174,7 +174,11 @@ export function decodeQR(mods, M, quiet) {
   const g = new Uint8Array(n * n);
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) g[r * n + c] = mods[(r + quiet) * M + (c + quiet)];
 
-  const fmt = readFormat(mods, M, quiet, n);
+  const gKnown = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+    gKnown[r * n + c] = known ? known[(r + quiet) * M + (c + quiet)] : 1;
+
+  const fmt = readFormat(mods, M, quiet, n, known);
   if (fmt.ec === null) throw new Error("không đọc được format info");
   const mask = fmt.mask, ec = fmt.ec;
 
@@ -192,40 +196,57 @@ export function decodeQR(mods, M, quiet) {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
     if (!reserved[r * n + c] && MASK_FN[mask](r, c)) g[r * n + c] ^= 1;
 
-  const bits = [];
+  const bits = [], bitKnown = [];
   for (let right = n - 1; right >= 1; right -= 2) {
     if (right === 6) right = 5;
     for (let vert = 0; vert < n; vert++) for (let k = 0; k < 2; k++) {
       const c = right - k, up = ((right + 1) & 2) === 0, r = up ? n - 1 - vert : vert;
       if (reserved[r * n + c]) continue;
       bits.push(g[r * n + c]);
+      bitKnown.push(gKnown[r * n + c]);
     }
   }
-  const stream = [];
-  for (let i = 0; i + 7 < bits.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = (v << 1) | bits[i + k]; stream.push(v); }
+  const stream = [], streamKnown = [];
+  for (let i = 0; i + 7 < bits.length; i += 8) {
+    let v = 0, k = 1;
+    for (let b = 0; b < 8; b++) { v = (v << 1) | bits[i + b]; if (!bitKnown[i + b]) k = 0; }
+    stream.push(v); streamKnown.push(k);
+  }
 
   const p = rsFor(ec, version);
   const lens = [];
   for (let i = 0; i < p.b1; i++) lens.push(p.d1);
   for (let i = 0; i < p.b2; i++) lens.push(p.d2);
   const dataBlocks = lens.map(l => new Array(l));
+  const dataKnown = lens.map(l => new Array(l));
   let pos = 0;
   const maxD = Math.max(p.d1, p.d2 || 0);
   for (let i = 0; i < maxD; i++) for (let b = 0; b < lens.length; b++)
-    if (i < lens[b]) dataBlocks[b][i] = stream[pos++];
+    if (i < lens[b]) { dataBlocks[b][i] = stream[pos]; dataKnown[b][i] = streamKnown[pos]; pos++; }
   const ecBlocks = lens.map(() => new Array(p.ecPerBlock));
-  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) ecBlocks[b][i] = stream[pos++];
+  const ecKnown = lens.map(() => new Array(p.ecPerBlock));
+  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) {
+    ecBlocks[b][i] = stream[pos]; ecKnown[b][i] = streamKnown[pos]; pos++;
+  }
 
-  let errors = 0;
+  let errors = 0, erasures = 0, margin = Infinity;
+  const blocks = [];
   const dataOut = [];
   for (let b = 0; b < lens.length; b++) {
     const full = dataBlocks[b].concat(ecBlocks[b]);
+    const fullK = dataKnown[b].concat(ecKnown[b]);
     if (full.some(v => v === undefined)) throw new Error("thiếu dữ liệu");
-    const r = rsDecodeBlock(full, p.ecPerBlock);
+    const erasePos = [];
+    for (let i = 0; i < fullK.length; i++) if (!fullK[i]) erasePos.push(i);
+    const r = rsDecodeBlock(full, p.ecPerBlock, erasePos);
     if (!r) throw new Error(`khối ${b + 1} vượt khả năng sửa lỗi`);
     errors += r.errors;
+    erasures += r.erasures;
+    const m = p.ecPerBlock - 2 * r.errors - r.erasures;
+    if (m < margin) margin = m;
+    blocks.push({ nsym: p.ecPerBlock, errors: r.errors, erasures: r.erasures });
     dataOut.push(...r.data.slice(0, lens[b]));
   }
   const text = readSegments(Uint8Array.from(dataOut), version);
-  return { text, errors, version, ec, mask };
+  return { text, errors, erasures, margin, blocks, version, ec, mask, formatKnownBits: fmt.knownBits };
 }
