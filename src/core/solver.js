@@ -191,10 +191,11 @@ export function solve(tiles, opts = {}) {
   const version = opts.version > 0 ? opts.version : 0;
 
   const attempt = lossy => {
-    const geo = detectGeometry(tiles, moduleSize, opts.preferQuiet, { lossy, minCoverage, version });
+    const geo = detectGeometry(tiles, moduleSize, opts.preferQuiet, { lossy, minCoverage, version, maxSkip: opts.maxSkip || 0 });
     log(lossy
       ? `Chế độ chịu lỗi: thử ${geo.options.length} cỡ ảnh khả dĩ`
       : `Ảnh gốc: ${geo.W}×${geo.W} px = ${geo.total} module mỗi cạnh`);
+    if (lossy) log("  Nâng trần số lời giải xét — không gian ứng viên khi nới lỏng lớn hơn nhiều, cần duyệt sâu hơn mới chắc chắn tìm ra đáp án đúng.");
     if (opts.onStage) opts.onStage({ phase: "geometry", W: geo.W, moduleSize, total: geo.total });
 
     const seamNote = [];
@@ -231,11 +232,16 @@ export function solve(tiles, opts = {}) {
         }
         built.push(item);
         if (item.errors === 0 && item.erasures === 0) return "stop";
+        // ở chế độ chịu lỗi thì gần như luôn có ô phải đoán, nên tiêu chí trên không bao giờ
+        // kích hoạt. Một lời giải không phải sửa ô nào và vẫn còn dư để kiểm chứng đã là câu
+        // trả lời — không cần duyệt tiếp hàng nghìn cách ghép khác.
+        if (lossy && item.errors === 0 && item.margin > 0) return "stop";
       };
       const res = search(cands, opt.W, moduleSize, Object.assign({}, opts, {
         trace, onSolution, onStage: opts.onStage,
         maxSkip: lossy ? (opts.maxSkip || 0) : 0,
-        minCoverage: lossy ? minCoverage : 0
+        minCoverage: lossy ? minCoverage : 0,
+        maxSolutions: lossy ? Math.max(opts.maxSolutions || 2000, 200000) : opts.maxSolutions
       }));
       log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
         + (res.timedOut ? " (hết thời gian cho phép)" : ""));

@@ -51,7 +51,7 @@ export function detectModuleSize(tiles) {
 
 /* ---------- step 2: geometry ---------- */
 export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
-  const { lossy = false, minCoverage = 0.5, maxCandidates = 24, version = 0 } = opts;
+  const { lossy = false, minCoverage = 0.5, maxCandidates = 24, version = 0, maxSkip = 0 } = opts;
   let area = 0, maxDim = 0;
   for (const t of tiles) { area += t.w * t.h; if (t.w > maxDim) maxDim = t.w; if (t.h > maxDim) maxDim = t.h; }
   const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
@@ -76,6 +76,11 @@ export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
   }
 
   // nới lỏng: không suy ngược cạnh ảnh từ diện tích nữa, mà liệt kê rồi thử dần
+  // các mảnh sẽ bị bỏ qua không cần nhét vừa ảnh, nên nới trần diện tích
+  // đúng bằng tổng diện tích của maxSkip mảnh lớn nhất
+  const areasDesc = tiles.map(t => t.w * t.h).sort((a, b) => b - a);
+  let skipSlack = 0;
+  for (let i = 0; i < Math.min(maxSkip, areasDesc.length); i++) skipSlack += areasDesc[i];
   const options = [];
   for (let v = 1; v <= 40; v++) {
     if (version > 0 && v !== version) continue;
@@ -83,15 +88,16 @@ export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
     for (let q = 0; q <= 8; q++) {
       const total = size + 2 * q, W = total * moduleSize;
       if (W < maxDim) continue;                    // có mảnh không nhét vừa
-      if (area > W * W) continue;                  // các mảnh không thể chồng lên nhau
+      if (area - skipSlack > W * W) continue;       // trừ phần mảnh thừa được phép bỏ, phần còn lại phải nhét vừa
       if (area < minCoverage * W * W) continue;    // thiếu quá nhiều thì có ghép cũng vô nghĩa
-      options.push({ version: v, quiet: q, size, W, total, coverage: area / (W * W) });
+      options.push({ version: v, quiet: q, size, W, total,
+                     coverage: area / (W * W), fit: Math.abs(W * W - area) });
     }
   }
   if (!options.length)
     throw new Error(`Không có cỡ ảnh QR nào chứa vừa ${area} px mảnh với cỡ module ${moduleSize} px.`);
-  // khít nhất trước, rồi tới viền trắng gần với mong đợi nhất
-  options.sort((a, b) => (b.coverage - a.coverage) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
+  // khít nhất trước — dùng khoảng cách hai chiều để mảnh thừa không đẩy cỡ ảnh nhỏ lên đầu
+  options.sort((a, b) => (a.fit - b.fit) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
   if (options.length > maxCandidates) options.length = maxCandidates;
   return { W: options[0].W, total: options[0].total, options };
 }

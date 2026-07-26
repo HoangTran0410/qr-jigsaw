@@ -72,7 +72,12 @@ for (const ec of ['Q', 'H']) {
     const b = res && res.results[0];
     // khẳng định quan trọng nhất: đọc ra cái gì thì cái đó phải đúng
     check(!b || !b.decoded || b.decoded === p.text, `${ec}: giấu ${k} mảnh không được trả nội dung sai`);
-    if (b && b.decoded === p.text) { maxHidden = k; check(b.erasures > 0, `${ec}: giấu ${k} mảnh thì phải có ô bị xoá`); }
+    if (b && b.decoded === p.text) {
+      maxHidden = k;
+      // erasures có thể bằng 0 nếu vùng thiếu toàn module trắng: lấp 0 vào mà syndrome
+      // đã bằng 0 thì giá trị đoán chứng minh được là đúng, không tốn ký hiệu dư nào
+      check(b.known.some(v => v === 0), `${ec}: giấu ${k} mảnh thì mặt nạ phải có ô chưa biết`);
+    }
   }
   check(maxHidden >= 1, `${ec}: phải giải được khi giấu ít nhất 1 mảnh (giải được tới ${maxHidden})`);
   console.log(`  ${ec}: giấu được tối đa ${maxHidden} mảnh trên 9`);
