@@ -50,25 +50,50 @@ export function detectModuleSize(tiles) {
 }
 
 /* ---------- step 2: geometry ---------- */
-export function detectGeometry(tiles, moduleSize, preferQuiet) {
-  let area = 0;
-  for (const t of tiles) area += t.w * t.h;
-  const W = Math.round(Math.sqrt(area));
-  if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
-  if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
-  const total = W / moduleSize;
+export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
+  const { lossy = false, minCoverage = 0.5, maxCandidates = 24, version = 0 } = opts;
+  let area = 0, maxDim = 0;
+  for (const t of tiles) { area += t.w * t.h; if (t.w > maxDim) maxDim = t.w; if (t.h > maxDim) maxDim = t.h; }
+  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
+
+  if (!lossy) {
+    const W = Math.round(Math.sqrt(area));
+    if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
+    if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
+    const total = W / moduleSize;
+    const options = [];
+    for (let q = 0; q <= 8; q++) {
+      const size = total - 2 * q;
+      if (size >= 21 && (size - 17) % 4 === 0) {
+        const v = (size - 17) / 4;
+        if (v >= 1 && v <= 40 && (version === 0 || v === version))
+          options.push({ version: v, quiet: q, size, W, total, coverage: 1 });
+      }
+    }
+    if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
+    options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
+    return { W, total, options };
+  }
+
+  // nới lỏng: không suy ngược cạnh ảnh từ diện tích nữa, mà liệt kê rồi thử dần
   const options = [];
-  for (let q = 0; q <= 8; q++) {
-    const size = total - 2 * q;
-    if (size >= 21 && (size - 17) % 4 === 0) {
-      const v = (size - 17) / 4;
-      if (v >= 1 && v <= 40) options.push({ version: v, quiet: q, size });
+  for (let v = 1; v <= 40; v++) {
+    if (version > 0 && v !== version) continue;
+    const size = v * 4 + 17;
+    for (let q = 0; q <= 8; q++) {
+      const total = size + 2 * q, W = total * moduleSize;
+      if (W < maxDim) continue;                    // có mảnh không nhét vừa
+      if (area > W * W) continue;                  // các mảnh không thể chồng lên nhau
+      if (area < minCoverage * W * W) continue;    // thiếu quá nhiều thì có ghép cũng vô nghĩa
+      options.push({ version: v, quiet: q, size, W, total, coverage: area / (W * W) });
     }
   }
-  if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
-  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
-  options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
-  return { W, total, options };
+  if (!options.length)
+    throw new Error(`Không có cỡ ảnh QR nào chứa vừa ${area} px mảnh với cỡ module ${moduleSize} px.`);
+  // khít nhất trước, rồi tới viền trắng gần với mong đợi nhất
+  options.sort((a, b) => (b.coverage - a.coverage) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
+  if (options.length > maxCandidates) options.length = maxCandidates;
+  return { W: options[0].W, total: options[0].total, options };
 }
 
 /* ---------- step 4: candidate offsets ---------- */
