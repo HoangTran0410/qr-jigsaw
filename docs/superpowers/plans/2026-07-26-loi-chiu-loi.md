@@ -1179,7 +1179,8 @@ function run(tileSet, opts) {
   check(s && !s.some(p => p.name === 'nhieu'), 'maxSkip=1: mảnh nhiễu không được nằm trong lời giải');
 }
 
-// 4. bỏ một mảnh thật, maxSkip = 0 → không có lời giải (không đặt hết được)
+// 4. bỏ một mảnh thật: 8 mảnh còn lại vẫn đặt hết được, chỉ chừa một lỗ trống,
+//    nên vẫn phải ra lời giải kể cả khi maxSkip = 0 — search không đòi phủ kín
 {
   const { res } = run(tiles.slice(0, 8), {});
   check(res.solutions.length > 0, 'thiếu mảnh: 8 mảnh còn lại vẫn đặt hết được nên vẫn có lời giải');
