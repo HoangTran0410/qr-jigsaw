@@ -97,7 +97,8 @@ export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
 }
 
 /* ---------- step 4: candidate offsets ---------- */
-export function candidateOffsets(tiles, W) {
+export function candidateOffsets(tiles, W, opts = {}) {
+  const { lossy = false } = opts;
   const dims = [...new Set(tiles.flatMap(t => [t.w, t.h]))];
   const N = tiles.length, minDim = Math.min(...dims);
   const maxParts = Math.min(N, Math.floor(W / minDim));
@@ -109,14 +110,20 @@ export function candidateOffsets(tiles, W) {
     for (let o = 0; o <= W; o++) if (prev[o]) for (const d of dims) if (o + d <= W) cur[o + d] = 1;
     reach.push(cur);
   }
-  // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
   const ok = new Uint8Array(W + 1);
-  for (let C = 1; C <= Math.min(N, maxParts); C++) {
-    if (N % C !== 0) continue;
-    for (let k = 0; k <= C; k++) {
-      const a = reach[k], b = reach[C - k];
-      if (!a || !b) continue;
-      for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+  if (lossy) {
+    // thiếu hoặc thừa mảnh thì lưới không còn là tích số: chỉ đòi vị trí phải tới được
+    for (let k = 0; k <= maxParts; k++) for (let o = 0; o <= W; o++) if (reach[k][o]) ok[o] = 1;
+    ok[0] = 1;
+  } else {
+    // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
+    for (let C = 1; C <= Math.min(N, maxParts); C++) {
+      if (N % C !== 0) continue;
+      for (let k = 0; k <= C; k++) {
+        const a = reach[k], b = reach[C - k];
+        if (!a || !b) continue;
+        for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+      }
     }
   }
   const offs = [];

@@ -47,5 +47,28 @@ for (let i = 0; i < 9; i++) full.push({ name: 'm' + i, w: 21, h: 21, bits: new U
   check(threw, 'nới lỏng: không có cỡ ảnh nào vừa thì phải throw');
 }
 
+/* ---- vị trí cắt khả dĩ ---- */
+{
+  // 9 mảnh 21 px trên ảnh 63 px: chặt cho ra đúng {0, 21, 42}
+  const strict = L.candidateOffsets(full, 63);
+  check(strict.includes(0) && strict.includes(21) && strict.includes(42),
+    'chặt: phải có các vị trí 0, 21, 42');
+
+  // bỏ một mảnh: 8 không chia hết cho 3 nên đường chặt mất vị trí 21/42
+  const eight = full.slice(0, 8);
+  const loose = L.candidateOffsets(eight, 63, { lossy: true });
+  check(loose.includes(0) && loose.includes(21) && loose.includes(42),
+    'nới lỏng: thiếu mảnh vẫn phải giữ được 0, 21, 42');
+  check(loose.length >= L.candidateOffsets(eight, 63).length,
+    'nới lỏng: không được ít vị trí hơn đường chặt');
+
+  // mảnh nhiều kích cỡ khác nhau
+  const mixed = [{ name: 'a', w: 20, h: 20, bits: new Uint8Array(400) },
+                 { name: 'b', w: 43, h: 43, bits: new Uint8Array(1849) }];
+  const lm = L.candidateOffsets(mixed, 63, { lossy: true });
+  check(lm.includes(0) && lm.includes(20) && lm.includes(43),
+    'nới lỏng: phải có vị trí ứng với từng cạnh mảnh');
+}
+
 console.log(`Hình học: ${pass} đạt, ${fail} hỏng`);
 process.exit(fail ? 1 : 0);
