@@ -29,10 +29,13 @@ function mkCanvas(){
 }
 const els={};
 const stub=id=>els[id]||(els[id]={textContent:'',innerHTML:'',value:0,max:0,hidden:false,
-  appendChild(x){this.child=x;}, addEventListener(){}, });
+  classList:{toggle(){}}, appendChild(x){this.child=x;}, addEventListener(){}, });
+// viz.js giờ import vgLive/vizgraph* từ vizgraph.js; test này chỉ nạp riêng viz.js
+// nên phải tự cấp giả các tên đó — góc nhìn "board" là mặc định, không đụng tới replay.
 const sandbox={ console, state:{tiles:null}, applyTransform:L.applyTransform, TRANSFORM_NAMES:L.TRANSFORM_NAMES,
   $:stub, document:{createElement:t=>t==='canvas'?mkCanvas():{}},
-  matchMedia:()=>({matches:true}), requestAnimationFrame:()=>0, cancelAnimationFrame:()=>{} };
+  matchMedia:()=>({matches:true}), requestAnimationFrame:()=>0, cancelAnimationFrame:()=>{},
+  vgLive:{view:'board'}, vizgraphShow:()=>{}, vizgraphOnRange:()=>{}, vizgraphPlay:()=>{} };
 vm.createContext(sandbox);
 vm.runInContext(viz+'\nglobalThis.__vz = vz;',sandbox);
 

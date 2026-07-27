@@ -115,6 +115,12 @@ Build emits two artifacts: `dist/ban-ghep-qr.html` (core inlined as a `text/plai
 
 **`WORKER_GLUE` in `src/ui/solve.js` duplicates `src/worker.js`.** Change one and you must change the other; `tools/test-worker.cjs` exercises the `WORKER_GLUE` copy specifically.
 
+Besides `log`/`stage`/`done`/`error`, the worker also posts `viztrace` batches (the
+core's `opts.onTrace` events, gated by `opts.trace`, capped at 100,000 — mirrored by
+`VG_LOG_CAP` in `src/ui/vizgraph.js`) feeding the "solution space" radial-tree view.
+The model half of `vizgraph.js` is DOM-free and deterministic — scrubbing rebuilds it
+by re-ingesting the log — and is tested by `tools/test-vizgraph.cjs`.
+
 ## Layout
 
 `index.html` is a fixed skeleton of element ids that the UI modules look up via `$(id)`. Under 820px the two areas (`#pane-forge`, `#pane-solve`) collapse into tabs driven by `body[data-pane]`; above that the CSS media query shows both.

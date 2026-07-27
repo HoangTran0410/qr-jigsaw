@@ -75,6 +75,9 @@ h1{
 }
 .th.solved{border-color:var(--good)}
 .th.solved b{background:var(--good)}
+.th .thx{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border:none;border-radius:50%;background:#CE3B2C;color:#fff;font-size:12px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.th:hover .thx,.th:focus-within .thx{opacity:1}
+@media (hover:none){.th .thx{opacity:1}}
 
 /* ---- controls ---- */
 .field{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dotted var(--rule)}
@@ -176,6 +179,10 @@ button.mini:hover{background:var(--ink);color:var(--panel);border-color:var(--in
   body[data-pane="solve"] #pane-forge{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.vizmodes{display:flex;gap:6px;margin:4px 0 8px}
+.vizmodes button.on{background:var(--ink,#1c2321);color:#fff}
+#vizgstage canvas{display:block;width:100%;max-width:460px;border:1px solid var(--rule);background:#10141C}
 
 </style>
 </head>
@@ -310,7 +317,12 @@ button.mini:hover{background:var(--ink);color:var(--panel);border-color:var(--in
 
   <section class="panel" id="vizpanel" hidden>
     <h2>Diễn tiến ghép <span id="vizstate"></span></h2>
+    <div class="vizmodes">
+      <button id="vizmode-board" class="ghost on">Bàn ghép</button>
+      <button id="vizmode-graph" class="ghost">Không gian lời giải</button>
+    </div>
     <div id="vizstage"></div>
+    <div id="vizgstage" hidden></div>
     <input id="vizrange" type="range" min="0" max="0" value="0">
     <div class="pager">
       <span id="vizinfo"></span>
@@ -1269,7 +1281,7 @@ function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance 
 /* ---------- step 6: exact cover + module-uniformity search ---------- */
 function search(cands, W, moduleSize, opts = {}) {
   const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
-          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0, tplMod = null } = opts;
+          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0, tplMod = null, onTrace = null } = opts;
   const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
   const modsPerSide = W / moduleSize;
   const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
@@ -1284,7 +1296,12 @@ function search(cands, W, moduleSize, opts = {}) {
   let skipsUsed = 0, skippedArea = 0;
   let nodes = 0, exhausted = true, stop = false, backtracks = 0, timedOut = false;
 
-  const rec = ev => { if (trace && trace.length < traceCap) trace.push(ev); };
+  // onTrace phát mọi sự kiện cho phần visualize không gian lời giải — không dính trần
+  // traceCap (trần đó chỉ dành cho bản ghi phát lại bàn ghép)
+  const rec = ev => {
+    if (onTrace) onTrace(ev);
+    if (trace && trace.length < traceCap) trace.push(ev);
+  };
   const overlaps = c => rects.some(r =>
     c.x < r.x + r.w && r.x < c.x + c.w && c.y < r.y + r.h && r.y < c.y + c.h);
 
@@ -1434,6 +1451,7 @@ function solve(tiles, opts = {}) {
     const tried = [];
     let fallback = null;   // phương án ghép kín được nhưng chưa giải mã được, giữ lại phòng khi không còn gì hơn
     for (const opt of geo.options) {
+      if (opts.onTrace) opts.onTrace({ k: "geo", version: opt.version, quiet: opt.quiet, W: opt.W });
       if (lossy && deadline && Date.now() >= deadline) {
         log("Hết hạn giờ chung, dừng thử thêm phương án hình học.", "err");
         break;
@@ -1631,8 +1649,29 @@ function renderThumbs() {
     }
     ctx.putImageData(im, 0, 0);
     const b = document.createElement("b"); b.textContent = i + 1;
-    d.append(c, b); box.appendChild(d);
+    const x = document.createElement("button");
+    x.className = "thx"; x.type = "button"; x.textContent = "×"; x.title = `Xoá ${t.name}`;
+    x.addEventListener("click", ev => { ev.stopPropagation(); removeTile(i); });
+    d.append(c, b, x); box.appendChild(d);
   });
+}
+
+/** xoá một mảnh; index các mảnh sau đó đổi nên kết quả/bản đồ/phát lại cũ phải huỷ */
+function removeTile(i) {
+  if (!$("cancel").hidden) return;   // đang giải thì thôi
+  const [gone] = state.tiles.splice(i, 1);
+  state.res = null; state.decoded = [];
+  renderThumbs();
+  $("count").textContent = state.tiles.length;
+  $("run").disabled = state.tiles.length < 2;
+  $("mappanel").hidden = true; $("vizpanel").hidden = true;
+  $("badge").innerHTML = "";
+  $("stage").innerHTML = '<p class="empty">Kết quả ghép sẽ hiện ở đây.</p>';
+  // khoá nút tải và ẩn nút lật trang (như clear handler)
+  $("dlpng").disabled = $("dlsvg").disabled = true;
+  ["prev", "next", "seams"].forEach(k => $(k).hidden = true);
+  $("pageinfo").textContent = "";
+  log(`Đã xoá ${gone.name} — còn ${state.tiles.length} mảnh.`);
 }
 
 function initIntake() {
@@ -1856,7 +1895,194 @@ function makeZip(files) {
   return new Blob([...parts, ...central, end]);
 }
 
+/* ===== src/ui/vizgraph.js ===== */
+// Góc nhìn "Không gian lời giải": cây radial các nhánh DFS mà search() duyệt.
+// Phần model + layout thuần (không DOM) nằm trên cùng để tools/test-vizgraph.cjs
+// nạp được bằng Node; phần vẽ canvas và ghép nối panel nằm phía dưới (Task 5).
+
+
+// khoảng cách giữa hai vòng độ sâu (đơn vị toạ độ model, chưa scale ra canvas)
+const VG_GAP = 26;
+
+// góc vàng: các con của gốc toả đều mà không cần biết trước tổng số con
+const VG_GOLDEN = 2.39996322972865332;
+
+function vgNewModel() {
+  return { trees: [], nodes: [], stack: [], maxDepth: 1, count: 0, solutions: 0, sparks: [] };
+}
+
+/** ăn một sự kiện onTrace; tất định tuyệt đối — tua là dựng lại từ đầu log */
+function vgIngest(m, ev) {
+  if (ev.k === "geo") {
+    m.count++;
+    for (const t of m.trees) t.closed = true;
+    const root = m.nodes.length;
+    m.nodes.push({ tree: m.trees.length, x: 0, y: 0, depth: 0, parent: -1, kids: 0, dead: false, sol: false, kind: "root" });
+    m.trees.push({ label: ev.W ? `v${ev.version} + viền ${ev.quiet} (${ev.W}×${ev.W} px)` : "", root, closed: false, fade: 1 });
+    m.stack = [root];
+    return;
+  }
+  if (!m.trees.length) vgIngest(m, { k: "geo", version: 0, quiet: 0, W: 0 });   // phòng hờ
+  m.count++;
+  if (ev.k === "put" || ev.k === "skip") {
+    const d = typeof ev.d === "number" ? ev.d : m.stack.length - 1;
+    if (m.stack.length > d + 1) m.stack.length = d + 1;
+    const p = m.stack[Math.min(d, m.stack.length - 1)];
+    const par = m.nodes[p];
+    const idx = par.kids++;
+    // con đầu đi thẳng hướng cha, các anh em sau xoè đối xứng hai bên, tán hẹp dần theo độ sâu
+    const fan = idx === 0 ? 0 : (idx % 2 ? (idx + 1) >> 1 : -(idx >> 1));
+    const ang = par.parent < 0
+      ? idx * VG_GOLDEN
+      : Math.atan2(par.y, par.x) + fan * (0.85 / (par.depth + 1));
+    const depth = par.depth + 1, r = depth * VG_GAP;
+    // skip không có back đối ứng từ search — đánh dấu chết từ lúc sinh; khi còn trên stack, phần vẽ vẫn tô sáng theo stack nên không mất "đường đang đứng"
+    m.nodes.push({ tree: par.tree, x: Math.cos(ang) * r, y: Math.sin(ang) * r,
+                   depth, parent: p, kids: 0, dead: ev.k === "skip", sol: false, kind: ev.k });
+    if (depth + 1 > m.maxDepth) m.maxDepth = depth + 1;
+    m.stack[d + 1] = m.nodes.length - 1;
+    m.stack.length = d + 2;
+  } else if (ev.k === "back") {
+    const d = typeof ev.d === "number" ? ev.d : m.stack.length - 2;
+    const child = m.stack[d + 1];
+    if (child !== undefined && m.nodes[child]) m.nodes[child].dead = true;
+    m.stack.length = Math.min(m.stack.length, d + 1);
+  } else if (ev.k === "sol") {
+    m.solutions++;
+    const leaf = m.stack[m.stack.length - 1];
+    if (leaf !== undefined) m.nodes[leaf].sol = true;
+  } else if (ev.k === "clash") {
+    const top = m.nodes[m.stack[m.stack.length - 1]];
+    if (top) { m.sparks.push({ x: top.x, y: top.y, at: m.count }); if (m.sparks.length > 40) m.sparks.shift(); }
+  }
+  // "dead": ngõ cụt — không đổi cấu trúc cây
+}
+
+/* ---------- phần vẽ + ghép nối panel (không nằm trong test Node) ---------- */
+
+// trần log khớp với trần phát bên worker
+const VG_LOG_CAP = 100000;
+// mỗi frame ăn bấy nhiêu sự kiện khi đang giải — cho cảm giác "mọc", không phải hiện rụp
+const VG_FEED = 600;
+
+const vgLive = { view: "board", log: [], capped: false, model: null,
+                        cursor: 0, solving: false, playing: false, raf: 0, ctx: null };
+
+function vgCanvas() {
+  if (vgLive.ctx) return vgLive.ctx;
+  const c = document.createElement("canvas");
+  c.width = 460; c.height = 460;
+  $("vizgstage").appendChild(c);
+  vgLive.ctx = c.getContext("2d");
+  return vgLive.ctx;
+}
+
+function vizgraphReset() {
+  vgLive.log = []; vgLive.capped = false;
+  vgLive.model = vgNewModel(); vgLive.cursor = 0;
+  vgLive.solving = true; vgLive.playing = false;
+  cancelAnimationFrame(vgLive.raf);
+  vgCanvas();
+  const loop = () => {
+    // ăn dần log vào model để cây mọc theo nhịp; reduced-motion thì hiện thẳng
+    const feed = matchMedia("(prefers-reduced-motion: reduce)").matches ? Infinity : VG_FEED;
+    const to = Math.min(vgLive.log.length, vgLive.cursor + feed);
+    while (vgLive.cursor < to) vgIngest(vgLive.model, vgLive.log[vgLive.cursor++]);
+    if (vgLive.view === "graph") vgDraw();
+    if (vgLive.solving || vgLive.cursor < vgLive.log.length) vgLive.raf = requestAnimationFrame(loop);
+    else if (vgLive.view === "graph") vizgraphShow();
+  };
+  vgLive.raf = requestAnimationFrame(loop);
+}
+
+function vizgraphIngest(evs) {
+  for (const e of evs) {
+    if (vgLive.log.length >= VG_LOG_CAP) { vgLive.capped = true; return; }
+    vgLive.log.push(e);
+  }
+}
+
+function vizgraphFinish() { vgLive.solving = false; }
+
+function vizgraphShow() {
+  $("vizrange").max = vgLive.log.length;
+  $("vizrange").value = vgLive.cursor;
+  $("vizrange").disabled = vgLive.solving;
+  vgDraw();
+}
+
+function vizgraphOnRange(v) {
+  vgLive.playing = false;
+  if (v < vgLive.cursor) { vgLive.model = vgNewModel(); vgLive.cursor = 0; }   // tua lùi: dựng lại
+  while (vgLive.cursor < v && vgLive.cursor < vgLive.log.length)
+    vgIngest(vgLive.model, vgLive.log[vgLive.cursor++]);
+  vgDraw();
+}
+
+function vizgraphPlay() {
+  vgLive.playing = !vgLive.playing;
+  $("vizplay").textContent = vgLive.playing ? "Tạm dừng" : "Phát";
+  if (!vgLive.playing) return;
+  if (vgLive.cursor >= vgLive.log.length) vizgraphOnRange(0);
+  const step = () => {
+    if (!vgLive.playing || vgLive.view !== "graph") { vgLive.playing = false; $("vizplay").textContent = "Phát"; return; }
+    const per = { 1: 40, 6: 240, 30: 1200 }[+$("vizspeed").value] || 240;
+    const to = Math.min(vgLive.log.length, vgLive.cursor + per);
+    while (vgLive.cursor < to) vgIngest(vgLive.model, vgLive.log[vgLive.cursor++]);
+    $("vizrange").value = vgLive.cursor;
+    vgDraw();
+    if (vgLive.cursor >= vgLive.log.length) { vgLive.playing = false; $("vizplay").textContent = "Phát"; return; }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function vgDraw() {
+  const ctx = vgCanvas(), m = vgLive.model, side = 460;
+  ctx.fillStyle = "#10141C"; ctx.fillRect(0, 0, side, side);
+  if (!m || !m.nodes.length) return;
+  const cx = side / 2, cy = side / 2;
+  const sc = Math.min(1, (side / 2 - 14) / (m.maxDepth * VG_GAP));
+  const X = n => cx + n.x * sc, Y = n => cy + n.y * sc;
+  const onStack = new Set(m.stack);
+  for (const t of m.trees) if (t.closed && t.fade > 0.02) t.fade *= 0.94;   // cây cũ tan dần
+  // cạnh trước, nút sau — duyệt theo chỉ số, tuyệt đối không indexOf (O(n²) với trăm nghìn nút)
+  for (let i = 0; i < m.nodes.length; i++) {
+    const n = m.nodes[i];
+    if (n.parent < 0) continue;
+    const a = m.trees[n.tree].closed ? m.trees[n.tree].fade * 0.3 : 1;
+    if (a < 0.03) continue;
+    const p = m.nodes[n.parent], active = onStack.has(i);
+    ctx.strokeStyle = active ? `rgba(55,214,122,${a})`
+      : n.dead ? `rgba(115,125,150,${a * 0.22})` : `rgba(70,160,120,${a * 0.5})`;
+    ctx.lineWidth = active ? 1.8 : 0.7;
+    ctx.beginPath(); ctx.moveTo(X(p), Y(p)); ctx.lineTo(X(n), Y(n)); ctx.stroke();
+  }
+  for (let i = 0; i < m.nodes.length; i++) {
+    const n = m.nodes[i];
+    const a = m.trees[n.tree].closed ? m.trees[n.tree].fade * 0.3 : 1;
+    if (a < 0.03) continue;
+    if (n.sol) { ctx.fillStyle = `rgba(232,185,60,${a})`; ctx.shadowColor = "#E8B93C"; ctx.shadowBlur = 8; }
+    else if (n.parent < 0) ctx.fillStyle = `rgba(240,244,250,${a})`;
+    else if (onStack.has(i)) ctx.fillStyle = `rgba(55,214,122,${a})`;
+    else ctx.fillStyle = n.dead ? `rgba(115,125,150,${a * 0.35})` : `rgba(120,200,160,${a * 0.7})`;
+    ctx.beginPath(); ctx.arc(X(n), Y(n), n.sol ? 3 : n.parent < 0 ? 3 : onStack.has(i) ? 2.2 : 1.5, 0, 7);
+    ctx.fill(); ctx.shadowBlur = 0;
+  }
+  for (const s of m.sparks) {                             // clash loé đỏ rồi tắt
+    const age = m.count - s.at; if (age > 24) continue;
+    ctx.strokeStyle = `rgba(228,87,74,${1 - age / 24})`;
+    ctx.beginPath(); ctx.arc(cx + s.x * sc, cy + s.y * sc, 3 + age / 3, 0, 7); ctx.stroke();
+  }
+  const cur = m.trees[m.trees.length - 1];
+  ctx.fillStyle = "rgba(200,210,225,.85)"; ctx.font = "11px system-ui";
+  if (cur && cur.label) ctx.fillText(cur.label, 8, 16);
+  ctx.fillText(`bước ${vgLive.cursor}/${vgLive.log.length}` +
+    ` · ${m.solutions} lời giải` + (vgLive.capped ? " · bản ghi đã đầy" : ""), 8, side - 8);
+}
+
 /* ===== src/ui/viz.js ===== */
+
 
 
 // Phát lại quá trình tìm kiếm, kết thúc bằng lời giải hoàn chỉnh.
@@ -1903,6 +2129,7 @@ function vizSetup(res) {
                     : "Đoạn cuối dựng lại lời giải hoàn chỉnh.");
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches) vizPlay(true);
   else vizRedraw();
+  setVizView(vgLive.view);   // giữ góc nhìn người dùng đang chọn, đồng bộ lại slider
 }
 
 function tileCanvas(i, t) {
@@ -1988,9 +2215,24 @@ function vizPlay(on) {
   vz.raf = requestAnimationFrame(step);
 }
 
+function setVizView(v) {
+  vgLive.view = v;
+  $("vizmode-board").classList.toggle("on", v === "board");
+  $("vizmode-graph").classList.toggle("on", v === "graph");
+  $("vizstage").hidden = v !== "board";
+  $("vizgstage").hidden = v !== "graph";
+  if (v === "graph") vizgraphShow();
+  else { $("vizrange").disabled = false; $("vizrange").max = vz.trace.length; $("vizrange").value = vz.i; vizRedraw(); }
+}
+
 function initViz() {
-  $("vizplay").addEventListener("click", () => vizPlay());
-  $("vizrange").addEventListener("input", e => { vizPlay(false); vz.i = +e.target.value; vizRedraw(); });
+  $("vizplay").addEventListener("click", () => { if (vgLive.view === "graph") vizgraphPlay(); else vizPlay(); });
+  $("vizrange").addEventListener("input", e => {
+    if (vgLive.view === "graph") { vizgraphOnRange(+e.target.value); return; }
+    vizPlay(false); vz.i = +e.target.value; vizRedraw();
+  });
+  $("vizmode-board").addEventListener("click", () => setVizView("board"));
+  $("vizmode-graph").addEventListener("click", () => setVizView("graph"));
 }
 /* ===== src/ui/forge.js ===== */
 
@@ -2250,6 +2492,7 @@ function initForge() {
 
 
 
+
 // Điều phối việc ghép: ưu tiên chạy trong Web Worker, có nút dừng và thanh trạng thái.
 
 async function decodeAll() {
@@ -2275,10 +2518,19 @@ const WORKER_GLUE = `
 self.onmessage = e => {
   const d = e.data;
   try {
-    const res = solve(d.tiles, Object.assign({}, d.opts, {
+    const extra = {
       log: m => self.postMessage({ type: "log", msg: m }),
       onStage: s => self.postMessage({ type: "stage", s })
-    }));
+    };
+    let buf = [], last = Date.now(), n = 0, sent = 0;
+    const flush = () => { if (buf.length) { self.postMessage({ type: "viztrace", evs: buf }); buf = []; } last = Date.now(); };
+    if (d.opts.trace) extra.onTrace = ev => {
+      if (sent >= 100000) return;
+      sent++; buf.push(ev);
+      if (buf.length >= 2000 || ((++n & 255) === 0 && Date.now() - last > 100)) flush();
+    };
+    const res = solve(d.tiles, Object.assign({}, d.opts, extra));
+    if (d.opts.trace) flush();
     for (const r of res.results) delete r.px;   // ảnh pixel quá nặng để gửi qua lại
     self.postMessage({ type: "done", res: res });
   } catch (err) {
@@ -2329,10 +2581,18 @@ async function runSolve() {
   if (+$("quiet").value >= 0) opts.preferQuiet = +$("quiet").value;
   if (+$("ver").value > 0) opts.version = +$("ver").value;
 
+  if (opts.trace) {   // xem trực tiếp: mở panel ngay từ lúc bắt đầu, nhảy sang góc nhìn graph
+    vizgraphReset();
+    $("vizpanel").hidden = false;
+    setVizView("graph");
+    $("vizrange").disabled = true;
+  }
+
   setBusy(true, "Đang chuẩn bị…");
   const t0 = performance.now();
 
   const finish = async res => {
+    vizgraphFinish();
     if (res.lossy)
       log("Đã phải dùng chế độ chịu lỗi: bản ghép có vùng chưa biết, nội dung đọc ra dựa một phần vào khả năng sửa lỗi của QR. Hãy xem mục Độ chắc chắn.", "err");
     log(`Xong trong ${Math.round(performance.now() - t0)} ms.`, "ok");
@@ -2347,6 +2607,7 @@ async function runSolve() {
     vizSetup(res);
   };
   const fail = msg => {
+    vizgraphFinish();
     log(msg, "err");
     setBusy(false, "");
     $("stage").innerHTML = `<p class="empty">${msg}</p>`;
@@ -2361,7 +2622,9 @@ async function runSolve() {
       else if (d.type === "stage") {
         if (d.s.phase === "geometry") setBusy(true, `Ảnh gốc ${d.s.W}×${d.s.W} px · ${d.s.total} module — đang dò vị trí…`);
         else setBusy(true, `Đang duyệt ${d.s.nodes.toLocaleString("vi-VN")} nhánh · ${d.s.found} lời giải`);
-      } else if (d.type === "done") { w.terminate(); solveWorker = null; finish(d.res); }
+      }
+      else if (d.type === "viztrace") vizgraphIngest(d.evs);
+      else if (d.type === "done") { w.terminate(); solveWorker = null; finish(d.res); }
       else if (d.type === "error") { w.terminate(); solveWorker = null; fail(d.msg); }
     };
     w.onerror = () => { w.terminate(); solveWorker = null; workerUsable = false; fail("Không chạy được luồng nền, hãy thử lại."); };
@@ -2370,7 +2633,11 @@ async function runSolve() {
     log("Trình duyệt không cho mở luồng nền khi mở file trực tiếp — chạy trên luồng chính, giao diện sẽ đứng vài giây.", "err");
     setBusy(true, "Đang ghép trên luồng chính…");
     await new Promise(r => setTimeout(r, 60));
-    try { finish(solve(state.tiles, Object.assign({}, opts, { log }))); }
+    try {
+      const local = Object.assign({}, opts, { log });
+      if (opts.trace) local.onTrace = ev => vizgraphIngest([ev]);
+      finish(solve(state.tiles, local));
+    }
     catch (e) { fail(e.message); }
   }
 }

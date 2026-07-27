@@ -172,3 +172,7 @@ button.mini:hover{background:var(--ink);color:var(--panel);border-color:var(--in
   body[data-pane="solve"] #pane-forge{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.vizmodes{display:flex;gap:6px;margin:4px 0 8px}
+.vizmodes button.on{background:var(--ink,#1c2321);color:#fff}
+#vizgstage canvas{display:block;width:100%;max-width:460px;border:1px solid var(--rule);background:#10141C}
