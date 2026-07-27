@@ -42,7 +42,21 @@ function run(label,img,parts,seed,opts){
   return ok;
 }
 const img=loadBits(__dirname+'/fixtures/qr-goc.png');
-let pass=0,tot=0;
-for(const seed of [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]) { tot++; if(run('v40 seed'+seed,img,4,seed)) pass++; }
-for(const p of [2,3,5]) { tot++; if(run('v40 grid'+p,img,p,42)) pass++; }
+let pass=0,tot=0; const failed=[];
+const one=(label,image,parts,seed)=>{ tot++; if(run(label,image,parts,seed)) pass++; else failed.push(label); };
+for(const seed of [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]) one('v40 seed'+seed,img,4,seed);
+for(const p of [2,3,5]) one('v40 grid'+p,img,p,42);
 console.log(`\n${pass}/${tot} PASS`);
+
+// Ngoại lệ có chủ ý. Ca "v40 grid5" hỏng từ trước cả nhánh chịu lỗi: cạnh ảnh 555 px
+// chia đúng 5 phần 111 px, mà 111 chia hết cho cỡ module, nên MỌI đường cắt rơi đúng
+// biên module. Ràng buộc mạnh nhất — "module đồng nhất" — biến mất và bài có hàng nghìn
+// cách ghép hợp lệ như nhau; đúng giới hạn đã ghi trong README, không phải hồi quy.
+// Vì vậy file này thoát 0 khi và chỉ khi tập ca hỏng đúng bằng {v40 grid5}: có ca khác
+// hỏng là hồi quy thật, còn ca này bỗng đạt thì mốc chuẩn đã đổi và cũng cần xem lại.
+const EXPECTED_FAIL=['v40 grid5'];
+const unexpected=failed.filter(f=>!EXPECTED_FAIL.includes(f));
+const noLongerFailing=EXPECTED_FAIL.filter(f=>!failed.includes(f));
+if(unexpected.length) console.log('HỎNG NGOÀI DỰ KIẾN: '+unexpected.join(', '));
+if(noLongerFailing.length) console.log('Ca vốn hỏng nay lại đạt, mốc chuẩn đã đổi — xem lại: '+noLongerFailing.join(', '));
+process.exit(unexpected.length||noLongerFailing.length ? 1 : 0);

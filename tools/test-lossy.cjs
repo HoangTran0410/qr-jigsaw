@@ -84,6 +84,9 @@ for (const ec of ['Q', 'H']) {
 }
 
 /* ---- 3. thừa mảnh nhiễu ---- */
+// đếm số ca giải đúng: chỉ khẳng định "không trả nội dung sai" thì gỡ sạch tính năng
+// đi test vẫn xanh, nên phải có thêm một khẳng định về năng lực
+let solvedNoise = 0;
 for (const ec of ['Q', 'H']) {
   const p = buildTiles('THUA-MANH-' + ec, ec, 3, 3, 3);
   for (let j = 1; j <= 2; j++) {
@@ -93,11 +96,15 @@ for (const ec of ['Q', 'H']) {
     try { res = L.solve(withNoise, { lossy: true, maxSkip: j, timeoutMs: 30000 }); } catch (e) { res = null; }
     const b = res && res.results[0];
     check(!b || !b.decoded || b.decoded === p.text, `${ec}: thêm ${j} mảnh nhiễu không được trả nội dung sai`);
-    if (b && b.decoded === p.text)
+    if (b && b.decoded === p.text) {
+      solvedNoise++;
       check(!b.solution.some(s => s.name.startsWith('nhieu-')),
         `${ec}: thêm ${j} mảnh nhiễu thì mảnh nhiễu không được nằm trong lời giải`);
+    }
   }
 }
+check(solvedNoise >= 1, `thừa mảnh nhiễu: phải giải được ít nhất một ca trên 4 (giải được ${solvedNoise})`);
+console.log(`  thừa mảnh nhiễu: giải được ${solvedNoise}/4 ca`);
 
 /* ---- 4. vừa thiếu vừa thừa ---- */
 {
@@ -107,7 +114,7 @@ for (const ec of ['Q', 'H']) {
   try { res = L.solve(mixed, { lossy: true, maxSkip: 1, timeoutMs: 30000 }); } catch (e) { res = null; }
   const b = res && res.results[0];
   check(!b || !b.decoded || b.decoded === p.text, 'vừa thiếu vừa thừa: không được trả nội dung sai');
-  console.log(`  vừa thiếu vừa thừa: ${b && b.decoded === p.text ? 'giải được' : 'chưa giải được'}`);
+  check(b && b.decoded === p.text, 'vừa thiếu vừa thừa: phải giải được');
 }
 
 /* ---- 5. hạn giờ phải là ngân sách chung, không phải cấp lại cho từng phương án ---- */

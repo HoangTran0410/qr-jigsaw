@@ -40,13 +40,25 @@ function runWorker(tiles,opts){
   return {msgs,ms:Date.now()-t0};
 }
 
+let pass=0,fail=0;
+const check=(cond,msg)=>{ if(cond) pass++; else { fail++; console.log('  HỎNG:',msg); } };
+
 const big=makeTiles('TTHL-A05{'+'x'.repeat(520)+'}','H',3,4,4);
 for(const viz of [false,true]){
   const {msgs,ms}=runWorker(big.tiles,{trace:viz,maxSolutions:300});
   const done=msgs.find(m=>m.type==='done');
   const err=msgs.find(m=>m.type==='error');
-  if(err){console.log('LỖI',err.msg);continue;}
+  if(err){console.log('LỖI',err.msg);fail++;continue;}
+  check(!!done,`viz=${viz}: worker phải gửi về thông điệp done`);
+  if(!done) continue;
   const r=done.res;
   console.log(`viz=${viz?'bật ':'tắt '} · ${ms}ms · v${r.version} · ${r.results.length} lời giải · nội dung khớp: ${r.results[0].decoded===big.text} · sửa ${r.results[0].errors} ô · trace ${r.trace?r.trace.length:0} bước · px đã gỡ: ${r.results.every(x=>!('px' in x))}`);
   console.log('   stage/log gửi về:', msgs.filter(m=>m.type==='stage').length+' stage, '+msgs.filter(m=>m.type==='log').length+' log');
+  check(r.results[0].decoded===big.text,`viz=${viz}: nội dung giải mã phải khớp`);
+  check(r.results[0].errors===0,`viz=${viz}: phải không cần sửa ô nào`);
+  check(r.results.every(x=>!('px' in x)),`viz=${viz}: worker phải gỡ px trước khi gửi`);
+  check(viz ? r.trace && r.trace.length>0 : true,`viz=${viz}: bật trace thì phải có bản ghi`);
+  check(msgs.some(m=>m.type==='log'),`viz=${viz}: worker phải gửi log về`);
 }
+console.log(`Worker (CORE + WORKER_GLUE của bản gộp): ${pass} đạt, ${fail} hỏng`);
+process.exit(fail?1:0);
