@@ -46,6 +46,11 @@ els = {}; logs.length = 0;
 $('cancel').hidden = true;
 sandbox.state.tiles = [t('a.png'), t('b.png'), t('c.png')];
 sandbox.state.res = { cu: true };
+// Tiền điều kiện: các nút tải và lật trang phải được kích hoạt trước khi xoá
+$('dlpng').disabled = false;
+$('dlsvg').disabled = false;
+$('prev').hidden = false;
+$('next').hidden = false;
 sandbox.__render();
 check(els.thumbs.children.length === 3, 'khay phải có 3 thumbnail');
 check(!!xOf(1) && xOf(1).handlers && xOf(1).handlers.click, 'mỗi thumbnail phải có nút × bấm được');
@@ -56,6 +61,8 @@ check(els.run.disabled === false, '2 mảnh thì vẫn ghép được');
 check(sandbox.state.res === null, 'kết quả cũ phải bị huỷ (index mảnh đã đổi)');
 check(els.mappanel.hidden === true && els.vizpanel.hidden === true, 'panel kết quả cũ phải ẩn');
 check(logs.some(m => m.includes('Đã xoá b.png')), 'phải log tên mảnh đã xoá');
+check($('dlpng').disabled === true && $('dlsvg').disabled === true, 'xoá mảnh phải khoá nút tải');
+check($('prev').hidden === true && $('next').hidden === true, 'xoá mảnh phải ẩn nút lật trang');
 
 // 2. đang giải (nút Dừng đang hiện) thì × vô hiệu
 els.cancel.hidden = false;

@@ -71,6 +71,10 @@ function removeTile(i) {
   $("mappanel").hidden = true; $("vizpanel").hidden = true;
   $("badge").innerHTML = "";
   $("stage").innerHTML = '<p class="empty">Kết quả ghép sẽ hiện ở đây.</p>';
+  // khoá nút tải và ẩn nút lật trang (như clear handler)
+  $("dlpng").disabled = $("dlsvg").disabled = true;
+  ["prev", "next", "seams"].forEach(k => $(k).hidden = true);
+  $("pageinfo").textContent = "";
   log(`Đã xoá ${gone.name} — còn ${state.tiles.length} mảnh.`);
 }
 
