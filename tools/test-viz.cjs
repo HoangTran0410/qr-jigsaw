@@ -80,4 +80,28 @@ for(let i=0;i<cv.width*cv.height;i++) if(cv.buf[i*4]===232&&cv.buf[i*4+1]===235&
 console.log('điểm nền còn sót (khe hở giữa các mảnh):', gaps);
 if(gaps!==0) fail++;
 console.log('bản ghi bị cắt:', vz.truncated);
+
+/* ---- bảo vệ đối xứng: đổi góc nhìn sang "graph" rồi gọi lại vizSetup —
+   vòng phát bàn ghép (auto-play) không được tự bật, kẻo giành slider/nút
+   Phát với góc nhìn graph đang mở. Ép matchMedia trả "không giảm chuyển
+   động" chỉ ở đây để nhánh tự phát thực sự có cơ hội chạy. ---- */
+sandbox.matchMedia = () => ({ matches: false });
+sandbox.vgLive.view = 'graph';
+sandbox.vizSetup(res);
+if (vz.playing) { console.log('bảo vệ auto-play khi góc nhìn graph: playing=true  ✘'); fail++; }
+else console.log('bảo vệ auto-play khi góc nhìn graph: không tự phát  ✔');
+// bảo đảm cốt lõi của test (khung cuối đúng, không khe hở) vẫn còn nguyên sau khi gọi lại vizSetup
+vz.i = vz.trace.length; sandbox.vizRedraw();
+const cv2 = els['vizstage'].child;
+if (vz.scale === 1) {
+  let diff2 = 0;
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if ((cv2.buf[(y*W+x)*4] < 128 ? 1 : 0) !== px[y*W+x]) diff2++;
+  console.log('khung cuối (sau khi đổi góc nhìn) so với ảnh gốc: lệch '+diff2+' px'+(diff2===0?'  ✔':'  ✘'));
+  if (diff2 !== 0) fail++;
+}
+let gaps2 = 0;
+for (let i = 0; i < cv2.width*cv2.height; i++) if (cv2.buf[i*4]===232&&cv2.buf[i*4+1]===235&&cv2.buf[i*4+2]===230) gaps2++;
+console.log('điểm nền còn sót (sau khi đổi góc nhìn):', gaps2);
+if (gaps2 !== 0) fail++;
+
 process.exit(fail?1:0);

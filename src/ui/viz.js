@@ -44,7 +44,7 @@ export function vizSetup(res) {
     + `Thuật toán luôn chọn mảnh còn ít lựa chọn nhất để đặt trước. `
     + (vz.truncated ? "Bản ghi đã đạt giới hạn 6000 bước nên phần giữa bị lược; đoạn cuối dựng thẳng lời giải hoàn chỉnh."
                     : "Đoạn cuối dựng lại lời giải hoàn chỉnh.");
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) vizPlay(true);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches && vgLive.view === "board") vizPlay(true);
   else vizRedraw();
   setVizView(vgLive.view);   // giữ góc nhìn người dùng đang chọn, đồng bộ lại slider
 }
@@ -120,7 +120,8 @@ function vizPlay(on) {
   cancelAnimationFrame(vz.raf);
   if (!vz.playing) return;
   const step = () => {
-    if (!vz.playing) return;
+    // bảo vệ đối xứng với vizgraphPlay — đổi góc nhìn là vòng phát của góc nhìn cũ phải tự dừng
+    if (!vz.playing || vgLive.view !== "board") { vz.playing = false; $("vizplay").textContent = "Phát"; return; }
     const sp = +$("vizspeed").value;
     vz.i = Math.min(vz.trace.length, vz.i + sp);
     $("vizrange").value = vz.i;
