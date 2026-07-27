@@ -30,7 +30,12 @@ vm.createContext(sandbox);
 vm.runInContext(solveSrc + '\nglobalThis.__init = initSolve;', sandbox);
 
 /* ---- dựng đề: chép từ tools/test-lossy.cjs ---- */
-let seed = 2030; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+// seed = 2031: đã dò qua probe riêng (ngoài test) — với seed này ca 1 vẫn giải đúng, và lượt
+// chịu lỗi của ca 3 ném lỗi “Không ghép được” do cạn kiệt thật (mọi hình học đều bị loại) trong
+// dưới 200 ms dù cho hạn giờ rộng (đã thử timeoutMs: 120000), chứ không phải nhờ chạm hạn 10 s
+// của freshRun ở ca 3 bên dưới — khác với seed 2030 cũ, nơi lượt đó chỉ throw vì hết hạn 10 s và
+// với hạn giờ dài hơn sẽ trả về một bản ghép “fallback” (không throw).
+let seed = 2031; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 const ri = n => Math.floor(rnd() * n);
 
 function cutSizes(total, parts, ms) {
@@ -127,8 +132,8 @@ function freshRun({ tiles, lossyOn = false, skip = 0, tmo = 30 }) {
     await new Promise(r => setImmediate(r));
     check(els.lossy.checked === true, 'thừa mảnh: vẫn phải tự bật rồi thử lại');
     check(sandbox.state.res === null, 'thừa mảnh skip=0: không được có kết quả');
-    check(els.stage.innerHTML.includes('Tối đa mảnh bỏ qua'),
-      `thừa mảnh skip=0: thông điệp lỗi phải gợi ý tăng “Tối đa mảnh bỏ qua” (thực tế: ${els.stage.innerHTML})`);
+    check(((els.stage || {}).innerHTML || '').includes('Tối đa mảnh bỏ qua'),
+      `thừa mảnh skip=0: thông điệp lỗi phải gợi ý tăng “Tối đa mảnh bỏ qua” (thực tế: ${((els.stage || {}).innerHTML || '')})`);
   }
 
   console.log(`Tự bật chịu lỗi: ${pass} đạt, ${fail} hỏng`);
