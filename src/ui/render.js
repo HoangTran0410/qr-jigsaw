@@ -89,15 +89,16 @@ export function render() {
     : errs === 0 ? '<span class="tag good">đọc được, không cần sửa lỗi</span>'
     : Number.isFinite(errs) ? `<span class="tag">đọc được, đã sửa ${errs} ô</span>`
     : '<span class="tag">đọc được qua trình duyệt</span>';
-  if (dec && b.margin !== undefined && b.margin < CONF_KHA_CHAC && b.erasures > 0) {
-    $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết và chỉ còn ${b.margin} ký hiệu dư để kiểm chứng. `
-      + "Reed–Solomon đã bù phần thiếu, nhưng ở mức dư thấp như vậy nội dung đọc ra có thể sai. Hãy tìm thêm mảnh còn thiếu.";
+  if (dec0(b) && Number.isFinite(b.margin) && b.margin < CONF_KHA_CHAC && b.erasures > 0) {
+    $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết, và phần dự phòng để tự kiểm tra kết quả gần như đã dùng hết `
+      + `(chỉ còn ${b.margin}). Reed–Solomon đã bù phần thiếu, nhưng ở mức này nội dung đọc ra có thể sai. `
+      + "Hãy tìm thêm mảnh còn thiếu.";
   } else if (dec && n > 1) {
     const distinct = new Set(state.decoded.filter(Boolean));
     $("decnote").textContent = distinct.size === 1
       ? "Nhiều cách ghép cùng hợp lệ về hình học nhưng đều cho ra một nội dung — nội dung này chắc chắn đúng."
       : "Các lời giải cho ra nội dung khác nhau; hãy xem qua từng lời giải.";
-  } else if (dec && b.erasures > 0) {
+  } else if (dec0(b) && b.erasures > 0) {
     $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết, được Reed–Solomon bù lại. Còn ${b.margin} ký hiệu dư để kiểm chứng nên nội dung này đáng tin.`;
   } else if (dec && errs > 0) {
     $("decnote").textContent = `Mã đọc được nhờ sửa ${errs} ô sai. Nếu bạn tin các mảnh đều nguyên vẹn thì con số này nên bằng 0 — khác 0 nghĩa là bản ghép có thể chưa chuẩn.`;
