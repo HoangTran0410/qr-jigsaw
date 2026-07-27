@@ -3,22 +3,36 @@ import { TRANSFORM_NAMES } from '../core/index.js';
 
 // Vẽ kết quả, bảng thông số, bản đồ mảnh, và xuất PNG/SVG.
 
-export function modsToCanvas(mods, M, scale) {
+const CONF_KHA_CHAC = 4;   // biên dư tối thiểu để còn đủ chỗ kiểm chứng kết quả
+
+export function modsToCanvas(mods, M, scale, known = null) {
   const c = document.createElement("canvas");
   c.width = c.height = M * scale;
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = "#000";
-  for (let r = 0; r < M; r++) for (let col = 0; col < M; col++)
-    if (mods[r * M + col]) ctx.fillRect(col * scale, r * scale, scale, scale);
+  for (let r = 0; r < M; r++) for (let col = 0; col < M; col++) {
+    const x = col * scale, y = r * scale;
+    if (known && !known[r * M + col]) {
+      // ô chưa biết: caro xám để phân biệt hẳn với module trắng thật
+      const half = Math.max(1, scale >> 1);
+      ctx.fillStyle = "#C9CFC6"; ctx.fillRect(x, y, scale, scale);
+      ctx.fillStyle = "#EDF0EB";
+      ctx.fillRect(x, y, half, half);
+      ctx.fillRect(x + half, y + half, scale - half, scale - half);
+      continue;
+    }
+    if (mods[r * M + col]) { ctx.fillStyle = "#000"; ctx.fillRect(x, y, scale, scale); }
+  }
   return c;
 }
+
+const dec0 = b => b && b.decoded !== null && b.decoded !== undefined;
 
 export function render() {
   const res = state.res; if (!res) return;
   const b = res.results[state.idx];
   const scale = Math.max(2, Math.min(6, Math.floor(720 / b.M)));
-  const cv = modsToCanvas(b.mods, b.M, scale);
+  const cv = modsToCanvas(b.mods, b.M, scale, b.known);
 
   if (state.showSeams) {
     const ctx = cv.getContext("2d");
@@ -45,6 +59,15 @@ export function render() {
   $("r-ec").textContent = b.format.ec || "—";
   $("r-mask").textContent = b.format.mask === null ? "—" : b.format.mask;
   $("r-err").textContent = Number.isFinite(b.errors) ? b.errors : "—";
+  const unknown = b.known ? b.known.reduce((s, v) => s + (v ? 0 : 1), 0) : 0;
+  $("r-unknown").textContent = unknown ? `${unknown} ô` : "0";
+  const conf = !dec0(b) ? null
+    : (b.errors === 0 && b.erasures === 0) ? "chắc chắn"
+    : (b.margin >= CONF_KHA_CHAC) ? "khá chắc" : "mong manh";
+  $("r-conf").innerHTML = conf === null ? "—"
+    : conf === "chắc chắn" ? '<span class="tag good" title="Không phải sửa ô nào và không có ô nào phải đoán. Nội dung này chắc chắn đúng.">chắc chắn</span>'
+    : conf === "khá chắc" ? `<span class="tag" title="Reed–Solomon đã phải bù cho một phần dữ liệu, nhưng vẫn còn ${b.margin} ký hiệu dư để kiểm chứng kết quả.">khá chắc</span>`
+    : `<span class="tag bad" title="Reed–Solomon đã dùng gần cạn khả năng sửa lỗi, chỉ còn ${b.margin} ký hiệu dư. Nội dung đọc ra có thể sai.">mong manh</span>`;
   $("r-fmt").innerHTML = b.format.strict
     ? '<span class="tag good">cả hai bản sao</span>'
     : b.format.valid
@@ -66,16 +89,21 @@ export function render() {
     : errs === 0 ? '<span class="tag good">đọc được, không cần sửa lỗi</span>'
     : Number.isFinite(errs) ? `<span class="tag">đọc được, đã sửa ${errs} ô</span>`
     : '<span class="tag">đọc được qua trình duyệt</span>';
-  if (dec && n > 1) {
+  if (dec && b.margin !== undefined && b.margin < CONF_KHA_CHAC && b.erasures > 0) {
+    $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết và chỉ còn ${b.margin} ký hiệu dư để kiểm chứng. `
+      + "Reed–Solomon đã bù phần thiếu, nhưng ở mức dư thấp như vậy nội dung đọc ra có thể sai. Hãy tìm thêm mảnh còn thiếu.";
+  } else if (dec && n > 1) {
     const distinct = new Set(state.decoded.filter(Boolean));
     $("decnote").textContent = distinct.size === 1
       ? "Nhiều cách ghép cùng hợp lệ về hình học nhưng đều cho ra một nội dung — nội dung này chắc chắn đúng."
       : "Các lời giải cho ra nội dung khác nhau; hãy xem qua từng lời giải.";
+  } else if (dec && b.erasures > 0) {
+    $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết, được Reed–Solomon bù lại. Còn ${b.margin} ký hiệu dư để kiểm chứng nên nội dung này đáng tin.`;
   } else if (dec && errs > 0) {
     $("decnote").textContent = `Mã đọc được nhờ sửa ${errs} ô sai. Nếu bạn tin các mảnh đều nguyên vẹn thì con số này nên bằng 0 — khác 0 nghĩa là bản ghép có thể chưa chuẩn.`;
   } else $("decnote").textContent = "";
 
-  $("badge").innerHTML = dec && b.errors === 0 ? '<span class="tag good">đã xác nhận</span>' : "";
+  $("badge").innerHTML = dec && b.errors === 0 && !b.erasures ? '<span class="tag good">đã xác nhận</span>' : "";
 
   // fragment map
   const tb = $("maptable").querySelector("tbody"); tb.innerHTML = "";
@@ -96,11 +124,16 @@ export function initRender() {
   $("prev").addEventListener("click", () => { state.idx = Math.max(0, state.idx - 1); render(); });
   $("next").addEventListener("click", () => { state.idx = Math.min(state.res.results.length - 1, state.idx + 1); render(); });
   $("seams").addEventListener("click", () => { state.showSeams = !state.showSeams; render(); });
-  
+
+  // ô "tối đa mảnh bỏ qua" chỉ có tác dụng khi đã bật chế độ chịu lỗi
+  const syncSkip = () => { $("skip").disabled = !$("lossy").checked; };
+  $("lossy").addEventListener("change", syncSkip);
+  syncSkip();
+
   /* ---------- export ---------- */
   $("dlpng").addEventListener("click", () => {
     const b = state.res.results[state.idx];
-    const cv = modsToCanvas(b.mods, b.M, 8);
+    const cv = modsToCanvas(b.mods, b.M, 8, b.known);
     cv.toBlob(bl => download(bl, "qr-da-ghep.png"));
   });
   $("dlsvg").addEventListener("click", () => {

@@ -93,7 +93,7 @@
     <h2>Tham số</h2>
     <div class="field"><label for="mod">Cỡ module (px)</label><input id="mod" type="number" min="0" value="0" placeholder="tự động"></div>
     <div class="field"><label for="quiet">Viền trắng (module)</label><input id="quiet" type="number" min="-1" value="-1" placeholder="tự động"></div>
-    <div class="field"><label for="ver">Version</label><input id="ver" type="number" min="0" max="40" value="0" placeholder="tự động"></div>
+    <div class="field"><label for="ver">Version</label><input id="ver" type="number" min="0" max="40" step="1" value="0" placeholder="tự động"></div>
     <div class="field"><label for="lossy" title="Bật khi ảnh mảnh có thể bị thiếu, hoặc có mảnh không thuộc đề lẫn vào. Tắt thì chạy nhanh hơn và lời giải chắc chắn hơn.">Đề có thể thiếu/thừa mảnh</label><input id="lossy" type="checkbox"></div>
     <div class="field"><label for="skip">Tối đa mảnh bỏ qua</label><input id="skip" type="number" min="0" max="8" value="0"></div>
     <div class="field"><label for="mirror">Cho phép mảnh bị lật</label><input id="mirror" type="checkbox" checked></div>
@@ -157,6 +157,8 @@
       <div><dt>Mặt nạ</dt><dd id="r-mask">—</dd></div>
       <div><dt>Format info</dt><dd id="r-fmt">—</dd></div>
       <div><dt>Ô phải sửa lỗi</dt><dd id="r-err">—</dd></div>
+      <div><dt>Ô chưa biết</dt><dd id="r-unknown">—</dd></div>
+      <div><dt>Độ chắc chắn</dt><dd id="r-conf">—</dd></div>
     </dl>
   </section>
 
