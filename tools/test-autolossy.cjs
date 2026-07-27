@@ -30,7 +30,7 @@ vm.createContext(sandbox);
 vm.runInContext(solveSrc + '\nglobalThis.__init = initSolve;', sandbox);
 
 /* ---- dựng đề: chép từ tools/test-lossy.cjs ---- */
-let seed = 2027; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+let seed = 2030; const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 const ri = n => Math.floor(rnd() * n);
 
 function cutSizes(total, parts, ms) {
@@ -117,6 +117,18 @@ function freshRun({ tiles, lossyOn = false, skip = 0, tmo = 30 }) {
     check(!!res && res.lossy === false, 'đủ mảnh: phải giải bằng đường chặt');
     const b = res && res.results[0];
     check(!!b && b.decoded === p.text && b.errors === 0, 'đủ mảnh: giải đúng, sạch');
+  }
+
+  /* ---- 3. thừa mảnh, skip = 0 → lượt chịu lỗi vẫn thua, phải gợi ý tăng skip ---- */
+  {
+    const p = buildTiles('THUA-MANH-GOI-Y-SKIP', 'H', 3, 3, 3);
+    const withNoise = p.tiles.concat([makeNoise(3, p.tiles[0].w, p.tiles[0].h, 'x')]);
+    await freshRun({ tiles: withNoise, skip: 0, tmo: 10 });
+    await new Promise(r => setImmediate(r));
+    check(els.lossy.checked === true, 'thừa mảnh: vẫn phải tự bật rồi thử lại');
+    check(sandbox.state.res === null, 'thừa mảnh skip=0: không được có kết quả');
+    check(els.stage.innerHTML.includes('Tối đa mảnh bỏ qua'),
+      `thừa mảnh skip=0: thông điệp lỗi phải gợi ý tăng “Tối đa mảnh bỏ qua” (thực tế: ${els.stage.innerHTML})`);
   }
 
   console.log(`Tự bật chịu lỗi: ${pass} đạt, ${fail} hỏng`);

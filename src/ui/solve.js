@@ -113,6 +113,8 @@ async function runSolve(retryNote) {
       $("lossy").checked = true;
       return runSolve(`Không ghép được: ${msg} — tự bật “Đề có thể thiếu/thừa mảnh” rồi thử lại.`);
     }
+    if (!(+$("skip").value > 0))
+      msg += " Nếu đề có mảnh thừa, hãy đặt “Tối đa mảnh bỏ qua” ≥ số mảnh lạ rồi chạy lại.";
     fail(msg);
   };
 
