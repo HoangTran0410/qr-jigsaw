@@ -2646,6 +2646,7 @@ async function runSolve() {
 function initSolve() {
   $("run").addEventListener("click", runSolve);
   $("cancel").addEventListener("click", () => {
+    vizgraphFinish();   // huỷ giữa chừng cũng phải khép vòng ăn log — không thì rAF quay mãi và slider khoá vĩnh viễn
     if (solveWorker) { solveWorker.terminate(); solveWorker = null; }
     setBusy(false, "");
     log("Đã dừng theo yêu cầu.", "err");
