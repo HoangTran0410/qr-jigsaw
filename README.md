@@ -56,15 +56,23 @@ quét ra chữ nhờ khả năng sửa lỗi của QR.
 
 ## Thiếu mảnh, thừa mảnh
 
-Bật “Đề có thể thiếu/thừa mảnh” bên bàn ghép để giải cả khi thiếu mảnh hoặc có mảnh
-lạ lẫn vào. Vùng không mảnh nào phủ được đánh dấu là **chưa biết** và giao cho
-Reed–Solomon bù lại — với `nsym` ký hiệu chẵn lẻ, RS bù được tới `nsym` ô đã biết vị
-trí, gấp đôi so với `nsym/2` ô sai không biết vị trí.
+**Thiếu mảnh** — chỉ cần bật “Đề có thể thiếu/thừa mảnh” bên bàn ghép.
+
+**Thừa mảnh** — bật cờ đó thôi *chưa đủ*. Phải đặt thêm “Tối đa mảnh bỏ qua” ít nhất
+bằng số mảnh lạ, mà ô đó mặc định bằng 0. Để 0 thì hai chuyện xảy ra cùng lúc: bộ suy
+cỡ ảnh đòi mọi mảnh phải nhét vừa nên loại thẳng cỡ ảnh đúng ra khỏi danh sách phương
+án, và tìm kiếm quay lui cũng không có hạn mức để bỏ mảnh nào. Kết quả là không giải
+ra gì cả.
+
+Vùng không mảnh nào phủ được đánh dấu là **chưa biết** và giao cho Reed–Solomon bù
+lại — với `nsym` ký hiệu chẵn lẻ, RS bù được tới `nsym` ô đã biết vị trí, gấp đôi so
+với `nsym/2` ô sai không biết vị trí.
 
 Trên ảnh kết quả, vùng chưa biết vẽ bằng **ô caro xám** để phân biệt với module trắng
 thật. Mục “Độ chắc chắn” cho biết còn bao nhiêu dư để kiểm chứng: `chắc chắn` là
-không phải sửa gì và không phải đoán gì; `mong manh` nghĩa là RS đã dùng gần cạn khả
-năng và nội dung đọc ra có thể sai.
+không phải sửa gì và không phải đoán gì; `khá chắc` là RS đã bù cho một phần dữ liệu
+nhưng vẫn còn ít nhất 4 ký hiệu dư để kiểm chứng kết quả; `mong manh` nghĩa là RS đã
+dùng gần cạn khả năng và nội dung đọc ra có thể sai.
 
 Đề đủ mảnh vẫn đi đường cũ — cùng tốc độ, cùng kết quả.
 
@@ -95,6 +103,7 @@ node tools/test-known.cjs        # đề đủ mảnh thì mặt nạ phải to�
 node tools/test-geometry.cjs     # suy cỡ ảnh khi thiếu mảnh
 node tools/test-search.cjs       # bỏ qua mảnh nhiễu
 node tools/test-lossy.cjs        # đầu-cuối: giấu mảnh, thêm mảnh nhiễu
+node tools/test-forge.cjs        # xưởng tạo đề chạy với mọi tổ hợp giấu mảnh × mảnh nhiễu
 node tools/test-e2e.cjs          # tạo → cắt lệch → xoay/lật → ghép → giải mã
 node tools/test-viz.cjs          # khung cuối của phần phát lại khớp ảnh gốc
 node tools/test-worker.cjs       # đúng đoạn mã chạy trong Worker
