@@ -100,7 +100,7 @@ export function render() {
       : "Các lời giải cho ra nội dung khác nhau; hãy xem qua từng lời giải.";
   } else if (dec0(b) && b.erasures > 0) {
     $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết, được Reed–Solomon bù lại. Còn ${b.margin} ký hiệu dư để kiểm chứng nên nội dung này đáng tin.`;
-  } else if (dec && errs > 0) {
+  } else if (dec && Number.isFinite(errs) && errs > 0) {
     $("decnote").textContent = `Mã đọc được nhờ sửa ${errs} ô sai. Nếu bạn tin các mảnh đều nguyên vẹn thì con số này nên bằng 0 — khác 0 nghĩa là bản ghép có thể chưa chuẩn.`;
   } else $("decnote").textContent = "";
 
