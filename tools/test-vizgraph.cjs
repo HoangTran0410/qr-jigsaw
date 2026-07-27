@@ -16,7 +16,8 @@ const T = [
   { k: 'geo', version: 2, quiet: 4, W: 99 },
   { k: 'put', d: 0 }, { k: 'put', d: 1 }, { k: 'clash' }, { k: 'back', d: 1 },
   { k: 'put', d: 1 }, { k: 'sol', n: 1 }, { k: 'back', d: 1 }, { k: 'back', d: 0 },
-  { k: 'geo', version: 1, quiet: 6, W: 99 }, { k: 'put', d: 0 }
+  { k: 'geo', version: 1, quiet: 6, W: 99 }, { k: 'put', d: 0 },
+  { k: 'skip', d: 1 }, { k: 'sol', n: 2 }
 ];
 
 // 1. cấu trúc sau khi ăn hết
@@ -25,11 +26,14 @@ for (const e of T) vgIngest(m, e);
 check(m.trees.length === 2, `phải có 2 cây (thực tế ${m.trees.length})`);
 check(m.trees[0].closed === true && m.trees[1].closed !== true, 'cây cũ phải đóng khi geo mới tới');
 check(m.trees[0].label.includes('v2') && m.trees[0].label.includes('99'), `nhãn cây phải nêu version + cỡ (thực tế "${m.trees[0].label}")`);
-check(m.nodes.length === 6, `2 gốc + 3 put + 1 put cây hai = 6 nút (thực tế ${m.nodes.length})`);
+check(m.nodes.length === 7, `2 gốc + 4 put + 1 skip = 7 nút (thực tế ${m.nodes.length})`);
 const d1 = m.nodes.filter(n => n.depth === 1).length, d2 = m.nodes.filter(n => n.depth === 2).length;
-check(d1 === 2 && d2 === 2, `độ sâu: 2 nút d1, 2 nút d2 (thực tế ${d1}/${d2})`);
-check(m.nodes.filter(n => n.sol).length === 1 && m.nodes.find(n => n.sol).depth === 2, 'đúng một nút lời giải, ở độ sâu 2');
-check(m.solutions === 1, 'đếm 1 lời giải');
+check(d1 === 2 && d2 === 3, `độ sâu: 2 nút d1, 3 nút d2 (thực tế ${d1}/${d2})`);
+check(m.nodes.filter(n => n.sol).length === 2, 'đúng hai nút lời giải');
+check(m.solutions === 2, 'đếm 2 lời giải');
+const sk = m.nodes.find(n => n.kind === 'skip');
+check(!!sk && sk.dead === true, 'nút skip phải chết từ lúc sinh — search không phát back đối ứng cho nhánh bỏ mảnh');
+check(sk && sk.depth === 2, 'nút skip là con của nút ở độ sâu 1');
 for (const n of m.nodes) {
   const r = Math.hypot(n.x, n.y);
   check(Number.isFinite(n.x) && Number.isFinite(n.y), 'toạ độ không được NaN');

@@ -37,8 +37,9 @@ export function vgIngest(m, ev) {
       ? idx * VG_GOLDEN
       : Math.atan2(par.y, par.x) + fan * (0.85 / (par.depth + 1));
     const depth = par.depth + 1, r = depth * VG_GAP;
+    // skip không có back đối ứng từ search — đánh dấu chết từ lúc sinh; khi còn trên stack, phần vẽ vẫn tô sáng theo stack nên không mất "đường đang đứng"
     m.nodes.push({ tree: par.tree, x: Math.cos(ang) * r, y: Math.sin(ang) * r,
-                   depth, parent: p, kids: 0, dead: false, sol: false, kind: ev.k });
+                   depth, parent: p, kids: 0, dead: ev.k === "skip", sol: false, kind: ev.k });
     if (depth + 1 > m.maxDepth) m.maxDepth = depth + 1;
     m.stack[d + 1] = m.nodes.length - 1;
     m.stack.length = d + 2;
