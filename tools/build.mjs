@@ -11,7 +11,7 @@ const read = p => readFileSync(resolve(ROOT, p), 'utf8');
 const CORE = ['src/core/tables.js', 'src/core/geometry.js', 'src/core/template.js',
               'src/core/encoder.js', 'src/core/decoder.js', 'src/core/solver.js'];
 const UI = ['src/ui/state.js', 'src/ui/tabs.js', 'src/ui/intake.js', 'src/ui/render.js',
-            'src/ui/zip.js', 'src/ui/viz.js', 'src/ui/forge.js', 'src/ui/solve.js', 'src/ui/main.js'];
+            'src/ui/zip.js', 'src/ui/vizgraph.js', 'src/ui/viz.js', 'src/ui/forge.js', 'src/ui/solve.js', 'src/ui/main.js'];
 
 const strip = src => src
   .replace(/^import\s[^\n]*?;\s*$/gm, '')          // bỏ import

@@ -32,6 +32,7 @@ node tools/test-intake.cjs       # xoá từng mảnh trong khay (fake DOM)
 node tools/test-e2e.cjs          # generate → offset cut → rotate/flip → solve → decode (20 trials)
 node tools/test-worker.cjs       # runs the CORE + WORKER_GLUE extracted from the built HTML
 node tools/test-viz.cjs [seed] [grid] [reps]   # replay's final frame must equal the original image
+node tools/test-vizgraph.cjs     # model cây radial: bất biến tua, toạ độ, cây theo phương án cỡ ảnh
 node tools/test-reassembly.cjs   # needs pngjs
 node tools/test-versions.cjs     # needs pngjs
 node tools/solve-folder.cjs DIR  # CLI solve of a folder of tile PNGs; needs pngjs
