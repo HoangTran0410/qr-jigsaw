@@ -68,6 +68,9 @@ h1{
 }
 .th.solved{border-color:var(--good)}
 .th.solved b{background:var(--good)}
+.th .thx{position:absolute;top:2px;right:2px;width:18px;height:18px;padding:0;border:none;border-radius:50%;background:#CE3B2C;color:#fff;font-size:12px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s}
+.th:hover .thx,.th:focus-within .thx{opacity:1}
+@media (hover:none){.th .thx{opacity:1}}
 
 /* ---- controls ---- */
 .field{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0;border-bottom:1px dotted var(--rule)}

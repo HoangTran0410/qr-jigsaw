@@ -53,8 +53,25 @@ export function renderThumbs() {
     }
     ctx.putImageData(im, 0, 0);
     const b = document.createElement("b"); b.textContent = i + 1;
-    d.append(c, b); box.appendChild(d);
+    const x = document.createElement("button");
+    x.className = "thx"; x.type = "button"; x.textContent = "×"; x.title = `Xoá ${t.name}`;
+    x.addEventListener("click", ev => { ev.stopPropagation(); removeTile(i); });
+    d.append(c, b, x); box.appendChild(d);
   });
+}
+
+/** xoá một mảnh; index các mảnh sau đó đổi nên kết quả/bản đồ/phát lại cũ phải huỷ */
+function removeTile(i) {
+  if (!$("cancel").hidden) return;   // đang giải thì thôi
+  const [gone] = state.tiles.splice(i, 1);
+  state.res = null; state.decoded = [];
+  renderThumbs();
+  $("count").textContent = state.tiles.length;
+  $("run").disabled = state.tiles.length < 2;
+  $("mappanel").hidden = true; $("vizpanel").hidden = true;
+  $("badge").innerHTML = "";
+  $("stage").innerHTML = '<p class="empty">Kết quả ghép sẽ hiện ở đây.</p>';
+  log(`Đã xoá ${gone.name} — còn ${state.tiles.length} mảnh.`);
 }
 
 export function initIntake() {
