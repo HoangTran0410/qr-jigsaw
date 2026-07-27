@@ -7,7 +7,7 @@ import { decodeQR } from './decoder.js';
 // Số ký hiệu dư tối thiểu còn lại thì mới dám dừng sớm ở chế độ chịu lỗi.
 // Mỗi ký hiệu dư cho khoảng 2⁻⁸ khả năng phát hiện một bản ghép sai; 4 ký hiệu
 // đưa rủi ro xuống ~2⁻³² , đủ an toàn cả khi duyệt hàng trăm nghìn tổ hợp.
-const STOP_MARGIN = 4;
+export const STOP_MARGIN = 4;
 
 // Giữ lại nhiều nhất bấy nhiêu lời giải. Khi không tìm được bản ghép chắc chắn, số
 // cách ghép hợp lệ có thể lên hàng chục nghìn — giữ hết vừa vô ích vừa gây tràn bộ nhớ.
@@ -38,8 +38,23 @@ export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tol
   for (const tile of tiles) {
     const list = [];
     const tMax = allowMirror ? 8 : 4;
+    // mảnh đối xứng: nhiều phép biến đổi cho ra cùng một ảnh — chỉ giữ một bản,
+    // không thì mỗi cách ghép bị đếm trùng theo cấp số nhân giữa các mảnh và
+    // trần maxSolutions bị nuốt sạch trước khi search tới được thế xếp đúng
+    const variants = [];
     for (let t = 0; t < tMax; t++) {
       const v = applyTransform(tile.bits, tile.w, tile.h, t);
+      let dup = false;
+      for (const o of variants) {
+        if (o.w !== v.w || o.h !== v.h) continue;
+        let same = true;
+        for (let i = 0; i < v.bits.length; i++) if (v.bits[i] !== o.bits[i]) { same = false; break; }
+        if (same) { dup = true; break; }
+      }
+      if (!dup) variants.push({ t, w: v.w, h: v.h, bits: v.bits });
+    }
+    for (const v of variants) {
+      const t = v.t;
       const allow = Math.floor(tolerance * v.w * v.h);
       const mSize = tpl.moduleSize;
       const phX = latticePhase(v.bits, v.w, v.h, mSize, 1);
@@ -74,7 +89,7 @@ export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tol
 /* ---------- step 6: exact cover + module-uniformity search ---------- */
 export function search(cands, W, moduleSize, opts = {}) {
   const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
-          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0 } = opts;
+          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0, tplMod = null } = opts;
   const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
   const modsPerSide = W / moduleSize;
   const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
@@ -148,14 +163,30 @@ export function search(cands, W, moduleSize, opts = {}) {
       if (skipsUsed >= maxSkip) return;
       bestList = [];        // không đặt được ở đâu cả, chỉ còn nước bỏ qua
     }
+    // vị trí "vô thông tin": chỉ xác nhận lại các module khuôn đã biết (mảnh trắng
+    // nằm gọn trong vùng lặng chẳng hạn). Mọi vị trí như thế cho ra cùng một bản ghép
+    // module, nên khi một vị trí như vậy đã dẫn tới lời giải thì các vị trí "vô thông
+    // tin" còn lại của cùng mảnh chỉ đẻ thêm bản trùng — bỏ, không thì tích tổ hợp của
+    // các mảnh trắng trôi nổi nuốt sạch trần lời giải trước khi tới thế xếp đúng. Nhưng
+    // nếu nhánh đại diện bế tắc (có thể do chắn chỗ mảnh khác) thì vẫn thử vị trí kế.
+    // Chỉ chế độ chịu lỗi (tplMod chỉ được truyền khi đó): đường chặt phải duyệt đủ.
+    let nullProductive = false;
     for (const c of bestList) {
       const undo = commit(c);
       if (!undo) { rec({ k: "clash", i: pick, t: c.t, x: c.x, y: c.y, d: depth }); continue; }
+      let isNull = false;
+      if (tplMod) {
+        isNull = true;
+        for (const mi of undo) if (tplMod[mi] !== modVal[mi]) { isNull = false; break; }
+        if (isNull && nullProductive) { for (const u of undo) modVal[u] = -1; continue; }
+      }
+      const solsBefore = solutions.length;
       placed[pick] = c; rects.push(c);
       rec({ k: "put", i: pick, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
       recurse(depth + 1);
       rects.pop(); placed[pick] = null;
       for (const u of undo) modVal[u] = -1;
+      if (isNull && solutions.length > solsBefore) nullProductive = true;
       if (stop || solutions.length >= maxSolutions || nodes > maxNodes) return;
       backtracks++;
       rec({ k: "back", i: pick, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
@@ -231,6 +262,16 @@ export function solve(tiles, opts = {}) {
         + (lossy ? ` — các mảnh phủ ${(opt.coverage * 100).toFixed(1)}% ảnh ${opt.W}×${opt.W} px` : ""));
       if (lossy && opts.onStage) opts.onStage({ phase: "geometry", W: opt.W, moduleSize, total: opt.total });
       const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
+      // khuôn ở mức module cho phép cắt tỉa "vị trí vô thông tin" trong search (chỉ lossy)
+      let tplMod = null;
+      if (lossy) {
+        const mps = opt.W / moduleSize, half = (moduleSize / 2) | 0;
+        tplMod = new Int8Array(mps * mps).fill(-1);
+        for (let r = 0; r < mps; r++) for (let c = 0; c < mps; c++) {
+          const i = (r * moduleSize + half) * opt.W + c * moduleSize + half;
+          if (tpl.mskPix[i]) tplMod[r * mps + c] = tpl.tplPix[i];
+        }
+      }
       const offsets = candidateOffsets(tiles, opt.W, { lossy });
       if (!seamNote.length) seamNote.push(offsets.filter(o => o > 0 && o % moduleSize === 0).length);
       log(`  ${offsets.length} vị trí cắt khả dĩ, khuôn cố định phủ ${(tpl.knownRatio * 100).toFixed(1)}% ảnh`);
@@ -268,7 +309,7 @@ export function solve(tiles, opts = {}) {
         if (lossy && item.errors === 0 && item.margin >= STOP_MARGIN) return "stop";
       };
       const res = search(cands, opt.W, moduleSize, Object.assign({}, opts, {
-        trace, onSolution, onStage: opts.onStage,
+        trace, onSolution, onStage: opts.onStage, tplMod,
         maxSkip: lossy ? (opts.maxSkip || 0) : 0,
         minCoverage: lossy ? minCoverage : 0,
         // không gian nới lỏng lớn hơn hẳn nên cần trần cao hơn, nhưng vẫn theo tỉ lệ

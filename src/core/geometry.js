@@ -90,14 +90,20 @@ export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
       if (W < maxDim) continue;                    // có mảnh không nhét vừa
       if (area - skipSlack > W * W) continue;       // trừ phần mảnh thừa được phép bỏ, phần còn lại phải nhét vừa
       if (area < minCoverage * W * W) continue;    // thiếu quá nhiều thì có ghép cũng vô nghĩa
-      options.push({ version: v, quiet: q, size, W, total,
-                     coverage: area / (W * W), fit: Math.abs(W * W - area) });
+      // vì được phép bỏ tới maxSkip mảnh, diện tích thật sự nằm đâu đó trong khoảng
+      // [area − skipSlack, area] — fit là khoảng cách tới cả khoảng đó, không phải tới
+      // riêng điểm area, kẻo mảnh thừa thổi phồng diện tích rồi đẩy cỡ ảnh đúng xuống dưới
+      const s = W * W;
+      options.push({ version: v, quiet: q, size, W, total, coverage: area / s,
+                     fit: s > area ? s - area : (s < area - skipSlack ? area - skipSlack - s : 0) });
     }
   }
   if (!options.length)
     throw new Error(`Không có cỡ ảnh QR nào chứa vừa ${area} px mảnh với cỡ module ${moduleSize} px.`);
-  // khít nhất trước — dùng khoảng cách hai chiều để mảnh thừa không đẩy cỡ ảnh nhỏ lên đầu
-  options.sort((a, b) => (a.fit - b.fit) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
+  // khít nhất trước; đồng hạng thì cỡ nhỏ trước — cỡ quá nhỏ bị loại rất nhanh (mảnh
+  // không nhét vừa), còn cỡ quá to thì search phải cày hàng triệu nhánh mới bác bỏ được
+  options.sort((a, b) => (a.fit - b.fit) || (a.W - b.W)
+    || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
   if (options.length > maxCandidates) options.length = maxCandidates;
   return { W: options[0].W, total: options[0].total, options };
 }

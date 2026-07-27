@@ -4,4 +4,4 @@ export { applyTransform, detectModuleSize, detectGeometry } from './geometry.js'
 export { buildTemplate, readFormat, formatCodeword } from './template.js';
 export { makeQR } from './encoder.js';
 export { decodeQR } from './decoder.js';
-export { solve } from './solver.js';
+export { solve, STOP_MARGIN } from './solver.js';

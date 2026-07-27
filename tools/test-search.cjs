@@ -90,5 +90,24 @@ function run(tileSet, opts) {
     'cắt tỉa: minCoverage = 0 thì bỏ hết mảnh vẫn là lời giải hợp lệ');
 }
 
+// 7. mảnh đối xứng (trắng tuyền): nhiều phép biến đổi cho ra cùng một ảnh — ứng viên
+//    không được nhân bản theo biến đổi, kẻo mỗi cách ghép bị đếm trùng theo cấp số nhân
+//    và trần maxSolutions bị nuốt sạch trước khi search tới được thế xếp đúng
+{
+  // template v4, viền 4 → 41 module = 123 px; vùng px 39–80 toàn module dữ liệu (chưa biết)
+  const white = { name: 'trang', w: 22, h: 22, bits: new Uint8Array(22 * 22) };
+  const tpl4 = L.buildTemplate(4, 4, ms);
+  const cands = L.findCandidates([white], tpl4, 41 * ms, [39, 61], { allowMirror: true, tolerance: 0 });
+  const spots = new Set();
+  let dup = false;
+  for (const c of cands[0].list) {
+    const k = `${c.x},${c.y},${c.w},${c.h}`;
+    if (spots.has(k)) dup = true;
+    spots.add(k);
+  }
+  check(cands[0].list.length > 0, 'mảnh trắng: phải có ít nhất một ứng viên');
+  check(!dup, 'mảnh trắng: không được có hai ứng viên cùng vị trí từ hai biến đổi tương đương');
+}
+
 console.log(`Tìm kiếm bỏ mảnh: ${pass} đạt, ${fail} hỏng`);
 process.exit(fail ? 1 : 0);

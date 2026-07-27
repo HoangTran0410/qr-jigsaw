@@ -39,7 +39,21 @@ for (let i = 0; i < 9; i++) full.push({ name: 'm' + i, w: 21, h: 21, bits: new U
   check(g.options.every(o => o.version === 1), 'ghim version: chỉ được trả version 1');
 }
 
-// 5. mảnh to hơn mọi cỡ ảnh khả dĩ → phải throw
+// 5. mảnh thừa + maxSkip: cỡ ảnh đúng không được bị diện tích phồng đẩy xuống dưới.
+//    9 mảnh 33×33 lát kín 99×99 (v2 + viền 4) cộng 2 mảnh nhiễu 33×33; với maxSkip=2
+//    thì diện tích khả dĩ là cả khoảng [area − 2 mảnh lớn nhất, area], nên 99 phải
+//    được coi là khớp hoàn hảo và đứng trước các cỡ to hơn như 111.
+{
+  const nine = [];
+  for (let i = 0; i < 11; i++) nine.push({ name: 'n' + i, w: 33, h: 33, bits: new Uint8Array(1089) });
+  const g = L.detectGeometry(nine, 3, 4, { lossy: true, maxSkip: 2 });
+  check(g.options[0].W === 99,
+    `mảnh thừa: phương án đầu phải là W = 99 (thực tế W = ${g.options[0].W})`);
+  check(g.options[0].quiet === 4,
+    `mảnh thừa: phương án đầu phải là viền 4 (thực tế ${g.options[0].quiet})`);
+}
+
+// 6. mảnh to hơn mọi cỡ ảnh khả dĩ → phải throw
 {
   let threw = false;
   try { L.detectGeometry([{ name: 'x', w: 9000, h: 9000, bits: new Uint8Array(1) }], 3, 4, { lossy: true }); }
