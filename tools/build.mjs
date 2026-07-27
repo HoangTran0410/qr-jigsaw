@@ -75,7 +75,8 @@ let html = read('index.html')
 
 const REQUIRED = ['tabbar', 'pane-forge', 'pane-solve', 'buildPuzzle', 'makeZip', 'cutSizes',
   'makeQR', 'decodeQR', 'rsDecodeBlock', 'function solve', 'latticePhase', 'vizSetup',
-  'runSolve', 'initTabs', '__QR_CORE_SRC__', 'id="viz"', 'id="cancel"', 'id="tmo"', 'id="vizrange"'];
+  'runSolve', 'initTabs', '__QR_CORE_SRC__', 'id="viz"', 'id="cancel"', 'id="tmo"', 'id="vizrange"',
+  'id="ver"', 'id="lossy"', 'id="skip"', 'id="r-unknown"', 'id="r-conf"', 'id="ghide"', 'id="gnoise"'];
 const missing = REQUIRED.filter(k => !html.includes(k));
 if (missing.length) throw new Error('bản gộp thiếu: ' + missing.join(', '));
 if (/^\s*(import|export)\s/m.test(coreSrc + uiSrc)) throw new Error('còn sót import/export trong bản gộp');
@@ -84,6 +85,6 @@ if ((coreSrc + uiSrc).includes('import.meta')) throw new Error('bản gộp còn
 mkdirSync(resolve(ROOT, 'dist'), { recursive: true });
 writeFileSync(resolve(ROOT, 'dist/ban-ghep-qr.html'), html);
 writeFileSync(resolve(ROOT, 'dist/qr-core.cjs'), coreSrc +
-  '\nmodule.exports = { solve, makeQR, decodeQR, applyTransform, buildTemplate, readFormat, formatCodeword, TRANSFORM_NAMES };\n');
+  '\nmodule.exports = { solve, makeQR, decodeQR, rsDecodeBlock, applyTransform, buildTemplate, readFormat, formatCodeword, TRANSFORM_NAMES, detectGeometry, candidateOffsets, findCandidates, search, assemble };\n');
 console.log(`dist/ban-ghep-qr.html  ${(html.length / 1024).toFixed(1)} KB`);
 console.log(`dist/qr-core.cjs       ${(coreSrc.length / 1024).toFixed(1)} KB`);

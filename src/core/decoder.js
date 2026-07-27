@@ -25,10 +25,10 @@ export function rsSyndromes(msg, nsym) {
   for (let i = 0; i < nsym; i++) s.push(polyEval(msg, gfPow(2, i)));
   return s;
 }
-export function rsErrorLocator(synd, nsym) {
+export function rsErrorLocator(synd, nsym, eraseCount = 0) {
   let errLoc = [1], oldLoc = [1];
-  const shift = synd.length - nsym;
-  for (let i = 0; i < nsym; i++) {
+  const shift = synd.length > nsym ? synd.length - nsym : 0;
+  for (let i = 0; i < nsym - eraseCount; i++) {
     const K = i + shift;
     let delta = synd[K];
     for (let j = 1; j < errLoc.length; j++) delta ^= gfMul(errLoc[errLoc.length - 1 - j], synd[K - j]);
@@ -72,17 +72,40 @@ export function rsCorrect(msgIn, synd, errPos) {
   }
   return polyAdd(msg, E);
 }
-export function rsDecodeBlock(block, nsym) {
-  const synd = rsSyndromes(block, nsym);
-  if (synd.every(v => v === 0)) return { data: Array.from(block), errors: 0 };
-  const errLoc = rsErrorLocator(synd, nsym);
-  if (errLoc.length - 1 > nsym / 2) return null;
-  const pos = rsErrorPositions(errLoc.slice().reverse(), block.length);
-  if (!pos) return null;
-  const fixed = rsCorrect(block, synd, pos);
+/** syndrome đã khử phần do các ô bị xoá gây ra, để Berlekamp–Massey chỉ còn phải tìm lỗi thật */
+export function rsForneySyndromes(synd, erasePos, nmess) {
+  const fsynd = synd.slice(1);
+  for (const p of erasePos) {
+    const x = gfPow(2, nmess - 1 - p);
+    for (let j = 0; j < fsynd.length - 1; j++) fsynd[j] = gfMul(fsynd[j], x) ^ fsynd[j + 1];
+  }
+  return fsynd;
+}
+export function rsDecodeBlock(block, nsym, erasePos = []) {
+  if (erasePos.length > nsym) return null;
+  const work = Array.from(block);
+  for (const p of erasePos) work[p] = 0;      // giá trị không quan trọng, vị trí mới quan trọng
+  const synd = rsSyndromes(work, nsym);
+  if (synd.every(v => v === 0)) return { data: work, errors: 0, erasures: 0 };
+
+  let pos = erasePos.slice();
+  if (erasePos.length < nsym) {
+    const fsynd = rsForneySyndromes(synd, erasePos, work.length);
+    const errLoc = rsErrorLocator(fsynd, nsym, erasePos.length);
+    const nerr = errLoc.length - 1;
+    if (2 * nerr + erasePos.length > nsym) return null;
+    if (nerr > 0) {
+      const ep = rsErrorPositions(errLoc.slice().reverse(), work.length);
+      if (!ep) return null;
+      pos = pos.concat(ep);
+    }
+  }
+  if (!pos.length) return null;
+  if (new Set(pos).size !== pos.length) return null;   // lỗi trùng vị trí xoá thì đa thức định vị hỏng
+  const fixed = rsCorrect(work, synd, pos);
   if (!fixed) return null;
   if (!rsSyndromes(fixed, nsym).every(v => v === 0)) return null;
-  return { data: fixed, errors: pos.length };
+  return { data: fixed, errors: pos.length - erasePos.length, erasures: erasePos.length };
 }
 
 /* ---------- đọc bit stream ---------- */
@@ -142,7 +165,7 @@ export function readSegments(bytes, version) {
 }
 
 /* ---------- giải mã một ma trận ---------- */
-export function decodeQR(mods, M, quiet) {
+export function decodeQR(mods, M, quiet, known = null) {
   const n = M - 2 * quiet;
   if ((n - 17) % 4 !== 0) throw new Error("kích thước không hợp lệ");
   const version = (n - 17) / 4;
@@ -151,7 +174,11 @@ export function decodeQR(mods, M, quiet) {
   const g = new Uint8Array(n * n);
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) g[r * n + c] = mods[(r + quiet) * M + (c + quiet)];
 
-  const fmt = readFormat(mods, M, quiet, n);
+  const gKnown = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+    gKnown[r * n + c] = known ? known[(r + quiet) * M + (c + quiet)] : 1;
+
+  const fmt = readFormat(mods, M, quiet, n, known);
   if (fmt.ec === null) throw new Error("không đọc được format info");
   const mask = fmt.mask, ec = fmt.ec;
 
@@ -169,40 +196,57 @@ export function decodeQR(mods, M, quiet) {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
     if (!reserved[r * n + c] && MASK_FN[mask](r, c)) g[r * n + c] ^= 1;
 
-  const bits = [];
+  const bits = [], bitKnown = [];
   for (let right = n - 1; right >= 1; right -= 2) {
     if (right === 6) right = 5;
     for (let vert = 0; vert < n; vert++) for (let k = 0; k < 2; k++) {
       const c = right - k, up = ((right + 1) & 2) === 0, r = up ? n - 1 - vert : vert;
       if (reserved[r * n + c]) continue;
       bits.push(g[r * n + c]);
+      bitKnown.push(gKnown[r * n + c]);
     }
   }
-  const stream = [];
-  for (let i = 0; i + 7 < bits.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = (v << 1) | bits[i + k]; stream.push(v); }
+  const stream = [], streamKnown = [];
+  for (let i = 0; i + 7 < bits.length; i += 8) {
+    let v = 0, k = 1;
+    for (let b = 0; b < 8; b++) { v = (v << 1) | bits[i + b]; if (!bitKnown[i + b]) k = 0; }
+    stream.push(v); streamKnown.push(k);
+  }
 
   const p = rsFor(ec, version);
   const lens = [];
   for (let i = 0; i < p.b1; i++) lens.push(p.d1);
   for (let i = 0; i < p.b2; i++) lens.push(p.d2);
   const dataBlocks = lens.map(l => new Array(l));
+  const dataKnown = lens.map(l => new Array(l));
   let pos = 0;
   const maxD = Math.max(p.d1, p.d2 || 0);
   for (let i = 0; i < maxD; i++) for (let b = 0; b < lens.length; b++)
-    if (i < lens[b]) dataBlocks[b][i] = stream[pos++];
+    if (i < lens[b]) { dataBlocks[b][i] = stream[pos]; dataKnown[b][i] = streamKnown[pos]; pos++; }
   const ecBlocks = lens.map(() => new Array(p.ecPerBlock));
-  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) ecBlocks[b][i] = stream[pos++];
+  const ecKnown = lens.map(() => new Array(p.ecPerBlock));
+  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) {
+    ecBlocks[b][i] = stream[pos]; ecKnown[b][i] = streamKnown[pos]; pos++;
+  }
 
-  let errors = 0;
+  let errors = 0, erasures = 0, margin = Infinity;
+  const blocks = [];
   const dataOut = [];
   for (let b = 0; b < lens.length; b++) {
     const full = dataBlocks[b].concat(ecBlocks[b]);
+    const fullK = dataKnown[b].concat(ecKnown[b]);
     if (full.some(v => v === undefined)) throw new Error("thiếu dữ liệu");
-    const r = rsDecodeBlock(full, p.ecPerBlock);
+    const erasePos = [];
+    for (let i = 0; i < fullK.length; i++) if (!fullK[i]) erasePos.push(i);
+    const r = rsDecodeBlock(full, p.ecPerBlock, erasePos);
     if (!r) throw new Error(`khối ${b + 1} vượt khả năng sửa lỗi`);
     errors += r.errors;
+    erasures += r.erasures;
+    const m = p.ecPerBlock - 2 * r.errors - r.erasures;
+    if (m < margin) margin = m;
+    blocks.push({ nsym: p.ecPerBlock, errors: r.errors, erasures: r.erasures });
     dataOut.push(...r.data.slice(0, lens[b]));
   }
   const text = readSegments(Uint8Array.from(dataOut), version);
-  return { text, errors, version, ec, mask };
+  return { text, errors, erasures, margin, blocks, version, ec, mask, formatKnownBits: fmt.knownBits };
 }

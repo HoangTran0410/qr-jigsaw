@@ -1179,7 +1179,8 @@ function run(tileSet, opts) {
   check(s && !s.some(p => p.name === 'nhieu'), 'maxSkip=1: mảnh nhiễu không được nằm trong lời giải');
 }
 
-// 4. bỏ một mảnh thật, maxSkip = 0 → không có lời giải (không đặt hết được)
+// 4. bỏ một mảnh thật: 8 mảnh còn lại vẫn đặt hết được, chỉ chừa một lỗ trống,
+//    nên vẫn phải ra lời giải kể cả khi maxSkip = 0 — search không đòi phủ kín
 {
   const { res } = run(tiles.slice(0, 8), {});
   check(res.solutions.length > 0, 'thiếu mảnh: 8 mảnh còn lại vẫn đặt hết được nên vẫn có lời giải');
@@ -1244,6 +1245,20 @@ Ngay sau `const solutions = [];` (`solver.js:67`), thêm phần kế toán diệ
   let skipsUsed = 0, skippedArea = 0;
 ```
 
+Thêm cắt tỉa theo độ phủ **ngay trước** nhánh kết thúc — tức sau khối
+`if (nodes % 4096 === 0) { … }` và trước `if (depth === cands.length)`:
+
+```js
+    // bỏ thêm mảnh nữa thì phần phủ được không còn đủ để giải mã
+    if (totalArea - skippedArea < needArea) return;
+```
+
+Vị trí này quan trọng. Đặt nó *sau* nhánh kết thúc thì quyết định bỏ mảnh **cuối
+cùng** — đúng cái làm `depth` chạm `cands.length` — thoát khỏi kiểm tra, và `search`
+sẽ trả về lời giải có độ phủ thấp hơn ngưỡng. Đặt trước thì một dòng bao được cả
+trạng thái cuối lẫn trạng thái trung gian, vì khi `depth === cands.length` thì mọi
+quyết định đã xong nên `totalArea − skippedArea` chính là diện tích thật sự phủ được.
+
 Thay điều kiện dừng (`solver.js:95-101`) để chỉ gom mảnh đã đặt:
 
 ```js
@@ -1259,13 +1274,6 @@ Thay điều kiện dừng (`solver.js:95-101`) để chỉ gom mảnh đã đ�
       if (onSolution && onSolution(sol) === "stop") stop = true;
       return;
     }
-```
-
-Ngay trước phần chọn `pick` (trước `solver.js:102`), thêm cắt tỉa theo độ phủ:
-
-```js
-    // bỏ thêm mảnh nữa thì phần phủ được không còn đủ để giải mã
-    if (totalArea - skippedArea < needArea) return;
 ```
 
 Thay nhánh bí đường (`solver.js:116`):

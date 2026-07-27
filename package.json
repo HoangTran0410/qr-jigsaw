@@ -5,6 +5,9 @@
   "private": true,
   "scripts": {
     "build": "node tools/build.mjs",
-    "test": "node tools/build.mjs && node tools/test-core.cjs && node tools/test-solver.cjs"
+    "test": "node tools/build.mjs && node tools/test-erasure.cjs && node tools/test-format.cjs && node tools/test-known.cjs && node tools/test-geometry.cjs && node tools/test-search.cjs && node tools/test-lossy.cjs && node tools/test-forge.cjs && node tools/test-e2e.cjs && node tools/test-worker.cjs && node tools/test-viz.cjs && node tools/test-reassembly.cjs && node tools/test-versions.cjs"
+  },
+  "devDependencies": {
+    "pngjs": "^7.0.0"
   }
 }

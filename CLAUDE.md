@@ -17,10 +17,17 @@ node tools/build.mjs            # or: npm run build
 
 The multi-file version must be served over HTTP (module Web Worker). `dist/ban-ghep-qr.html` is a single file that opens via `file://`.
 
-Tests. **Every test loads `dist/qr-core.cjs` or `dist/ban-ghep-qr.html`, so rebuild first** — otherwise you are testing stale code:
+Tests. **Every test loads `dist/qr-core.cjs` or `dist/ban-ghep-qr.html`, so rebuild first** — otherwise you are testing stale code. `npm test` runs the build then every file below in order; `pngjs` is a declared devDependency (needed by the last three):
 
 ```bash
 node tools/build.mjs
+node tools/test-erasure.cjs      # Reed–Solomon erasure correction, block-level and full-code
+node tools/test-format.cjs       # format info recovered from the remaining bits
+node tools/test-known.cjs        # a full-tile puzzle must produce an all-1 known mask
+node tools/test-geometry.cjs     # image size inference when tiles are missing
+node tools/test-search.cjs       # search skips noise tiles
+node tools/test-lossy.cjs        # end-to-end: hidden tiles, noise tiles
+node tools/test-forge.cjs        # forge runs for every hide × noise combination (fake DOM)
 node tools/test-e2e.cjs          # generate → offset cut → rotate/flip → solve → decode (20 trials)
 node tools/test-worker.cjs       # runs the CORE + WORKER_GLUE extracted from the built HTML
 node tools/test-viz.cjs [seed] [grid] [reps]   # replay's final frame must equal the original image
@@ -29,10 +36,7 @@ node tools/test-versions.cjs     # needs pngjs
 node tools/solve-folder.cjs DIR  # CLI solve of a folder of tile PNGs; needs pngjs
 ```
 
-Two caveats:
-
-- `npm test` is broken — it references `tools/test-core.cjs` and `tools/test-solver.cjs`, which do not exist. Run the individual test files above.
-- `pngjs` is used by three tools but is not declared in `package.json` and there is no `node_modules/`. Install it (`npm i -D pngjs`) before running those three.
+Every test file sets a non-zero exit code on failure. One deliberate exception: `tools/test-reassembly.cjs` prints `17/18 PASS` and still exits 0, because the `v40 grid5` case has failed since before the lossy branch — that grid divides the image evenly so *every* cut lands on a module boundary, which is the documented limitation below, not a regression. It exits non-zero if any *other* case fails **or** if `v40 grid5` starts passing (the baseline would have moved and needs a look). The expectation lives in an `EXPECTED_FAIL` array at the bottom of the file.
 
 ## Architecture
 
@@ -49,17 +53,45 @@ Two caveats:
 `solve()` in `src/core/solver.js` orchestrates numbered steps that are marked with `step N` comments across `geometry.js`, `template.js`, `solver.js`, and `decoder.js`:
 
 1. **Module size** (`detectModuleSize`) — GCD of black/white run lengths, ignoring runs clipped by a tile edge.
-2. **Geometry** (`detectGeometry`) — total tile area must be a perfect square; that gives the image side, hence the module count, hence a list of candidate (version, quiet-zone) pairs, sorted by proximity to `preferQuiet`.
+2. **Geometry** (`detectGeometry`) — **tight mode only:** total tile area must be a perfect square; that gives the image side, hence the module count, hence a list of candidate (version, quiet-zone) pairs, sorted by proximity to `preferQuiet`. **In lossy mode nothing is inferred from the area** — all 40 × 9 (version, quiet) pairs are enumerated and merely *filtered*: no tile may exceed the image, `area − (the maxSkip largest tiles)` must fit inside `W²`, and `area ≥ minCoverage · W²`. Survivors are sorted tightest-fit-first, capped at 24, and `solve()` tries them one by one. Do not "optimise" this function on the assumption that the area determines the side.
 3. **Template** (`buildTemplate`) — the QR standard's fixed patterns (finders, alignment, timing, version info, quiet border) as a pixel-resolution `tplPix` plus a `mskPix` "is this pixel known" mask.
-4. **Candidate offsets** (`candidateOffsets`) — DP over tile dimensions for reachable cut positions, constrained so the column count divides the tile count.
+4. **Candidate offsets** (`candidateOffsets`) — DP over tile dimensions for reachable cut positions. The extra constraint that the column count divides the tile count (and that both sides of a cut decompose into whole tile edges) is **tight mode only**. With tiles missing or foreign tiles present the layout is no longer a rows × columns product, so lossy mode keeps every merely *reachable* offset — many more offsets, a much larger search space.
 5. **Per-tile candidates** (`findCandidates`) — for each of 8 dihedral transforms, filter placements by lattice phase and template match. Uses an integral image over `mskPix` for O(1) known-pixel counts.
 6. **Backtracking search** (`search`) — exact cover with a most-constrained-tile-first heuristic, pruned incrementally by **module uniformity**: when a cut runs through the middle of a module, adjacent tiles must agree on its color. This is the strongest constraint and the reason the puzzle is usually uniquely solvable.
 7. **Assemble** (`assemble`) — paint the solution to pixels, then sample module centers.
 8. **Decode** (`decodeQR`, `readFormat`) — Reed–Solomon with Berlekamp–Massey + Chien + Forney.
 
-**The correctness criterion is `errors === 0`.** A *wrong* reassembly can still decode to text, because QR error correction papers over the mistakes. Only a solution needing zero corrected codewords is certain. Results are sorted by `errors` then by format-info `score`; `onSolution` stops the search early when it hits `errors === 0`.
+**The correctness criterion is `errors === 0`.** A *wrong* reassembly can still decode to text, because QR error correction papers over the mistakes. Only a solution needing zero corrected codewords is certain. `onSolution` stops the search early when it hits `errors === 0 && erasures === 0`.
+
+**When pieces are missing, `errors === 0` is not enough.** Uncovered modules are
+tracked in a `known` mask and passed to `decodeQR` as Reed–Solomon erasures. After
+correction, `margin = min(nsym − 2·errors − erasures)` across blocks says how much
+redundancy is left to *verify* the answer with. At `margin === 0` nothing verifies
+the result and garbage decodes cleanly.
+
+**Ranking lives in one place: `rankSolutions()` at the top of `solver.js`, and it has four keys**, in order: `errors` ascending, `margin` descending, format-info `score` descending, `format.fmtDist` ascending. It is used both by the final `built.sort(...)` and by the `MAX_KEPT` trim below, so the two can never drift apart.
 
 Known limitation: if every cut lands exactly on a module boundary, constraint 6 disappears and there can be thousands of equally valid solutions. `solve()` reports `alignedOffsets` and the UI warns. The forge's default `safe` cut mode never produces that situation.
+
+### Lossy mode — missing and extra tiles
+
+`solve()` **always runs the tight path first** and only falls back when it throws *and* `opts.lossy` is set. The returned `result.lossy` says which path produced the answer; a full puzzle therefore costs exactly what it always did.
+
+Options that only matter on the lossy path:
+
+- `lossy` — permit the fallback at all. On its own this handles *missing* tiles.
+- `maxSkip` — how many tiles `search` may leave unplaced. **Extra/foreign tiles need this set to at least the number of foreign tiles; `lossy` alone will not do it.** It defaults to 0, and at 0 the geometry filter rejects the correct image size (total area exceeds `W²`) *and* `search` has no budget to drop anything.
+- `minCoverage` — default 0.5. Rejects image sizes the tiles cover less of than this, and prunes branches that skip past it.
+- `version` — pin the QR version, shrinking the candidate list.
+
+Two constants in `solver.js` relate to the cost of large solution sets:
+
+- `STOP_MARGIN = 4` — the tight early-stop (`errors === 0 && erasures === 0`) essentially never fires in lossy mode, since there are almost always erasures. Lossy instead stops at `errors === 0` **plus** at least `STOP_MARGIN` unused parity symbols. This constant is **lossy mode only**. Fewer than that and the chance a *wrong* assembly matches by luck is not small enough across hundreds of thousands of candidates.
+- `MAX_KEPT = 400` — a cap on how many distinct assemblies `built` **retains**, unrelated to the search cap. When `built` reaches it, the list is ranked with `rankSolutions` and trimmed to half, so the best-so-far always survives. This applies to **both tight and lossy paths**. Retaining every distinct assembly — each carrying a `px` buffer — measured 2.1 GB RSS, i.e. an OOM inside a browser Worker that reaches the user as the misleading "Không chạy được luồng nền".
+
+The *search* cap is a separate number: lossy multiplies the caller's `maxSolutions` by 100 with **no hard ceiling**. That is 200,000 at the UI default of 2,000, but `#cap` accepts up to 50,000, so it can reach 5,000,000. `timeoutMs` is what actually bounds the run — in lossy mode it is a budget for the whole `solve()` call, not per geometry candidate.
+
+`assemble()` still builds a pixel-resolution `pxKnown` internally — it is where the `known` module mask comes from — but it is deliberately **not** attached to solution objects: nothing in the UI reads it and it doubled the memory per solution. `px` **is** attached and must stay: `tools/test-e2e.cjs` and `tools/test-reassembly.cjs` compare against it, and `src/worker.js` / `WORKER_GLUE` delete it before posting.
 
 ### The bundler is a regex stripper — write source to suit it
 

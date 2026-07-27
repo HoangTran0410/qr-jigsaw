@@ -44,3 +44,4 @@ for(let trial=0;trial<20;trial++){
   }catch(e){ notFirst++; console.log('  lỗi:',e.message); }
 }
 console.log(`E2E đầy đủ (tạo → cắt lệch → xoay/lật → ghép → giải mã): ${ok}/${tot}`);
+process.exit(ok === tot ? 0 : 1);

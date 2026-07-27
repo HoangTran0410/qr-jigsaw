@@ -62,26 +62,65 @@ export function formatCodeword(data5) {
   for (let i = 14; i >= 10; i--) if ((d >>> i) & 1) d ^= 0x537 << (i - 10);
   return (((data5 << 10) | (d & 0x3FF)) ^ 0x5412) & 0x7FFF;
 }
-export function readFormat(mods, M, quiet, n) {
+const popcount15 = v => { let c = 0; while (v) { c += v & 1; v >>>= 1; } return c; };
+
+export function readFormat(mods, M, quiet, n, known = null) {
   const at = (r, c) => mods[(r + quiet) * M + (c + quiet)];
-  let a = 0, b = 0;
-  const put = (val, i, bit) => val | (bit << i);
+  const kn = (r, c) => known ? known[(r + quiet) * M + (c + quiet)] : 1;
   const seqA = [];
   for (let i = 0; i <= 5; i++) seqA.push([8, i]);
   seqA.push([8, 7], [8, 8], [7, 8]);
   for (let i = 5; i >= 0; i--) seqA.push([i, 8]);
-  seqA.forEach((p, k) => { a = put(a, 14 - k, at(p[0], p[1])); });
-  for (let i = 0; i <= 6; i++) b = put(b, 14 - i, at(n - 1 - i, 8));
-  for (let k = 0; k <= 7; k++) b = put(b, 7 - k, at(8, n - 8 + k));
-  const table = new Map();
-  for (let d5 = 0; d5 < 32; d5++) table.set(formatCodeword(d5), d5);
+  const seqB = [];
+  for (let i = 0; i <= 6; i++) seqB.push([n - 1 - i, 8]);
+  for (let k = 0; k <= 7; k++) seqB.push([8, n - 8 + k]);
+  // đọc mỗi bản sao thành giá trị 15 bit kèm mặt nạ các bit đã biết
+  const readCopy = seq => {
+    let val = 0, msk = 0;
+    seq.forEach((p, k) => {
+      const bit = 14 - k;
+      if (kn(p[0], p[1])) { msk |= 1 << bit; val |= at(p[0], p[1]) << bit; }
+    });
+    return { val, msk };
+  };
+  const A = readCopy(seqA), B = readCopy(seqB);
+  const knownBits = popcount15(A.msk) + popcount15(B.msk);
   const EC = { 1: "L", 0: "M", 3: "Q", 2: "H" };
-  const d5 = table.has(a) ? table.get(a) : (table.has(b) ? table.get(b) : null);
-  const strict = table.has(a) && table.has(b) && a === b;
+
+  // biết đủ cả 30 ô: giữ nguyên đường cũ từng chữ một
+  if (A.msk === 0x7FFF && B.msk === 0x7FFF) {
+    const table = new Map();
+    for (let d5 = 0; d5 < 32; d5++) table.set(formatCodeword(d5), d5);
+    const a = A.val, b = B.val;
+    const d5 = table.has(a) ? table.get(a) : (table.has(b) ? table.get(b) : null);
+    const strict = table.has(a) && table.has(b) && a === b;
+    const valid = table.has(a) || table.has(b);
+    return {
+      strict, valid, score: (strict ? 2 : 0) + (valid ? 1 : 0),
+      matchA: table.has(a), matchB: table.has(b), equal: a === b,
+      ec: d5 === null ? null : EC[(d5 >> 3) & 3],
+      mask: d5 === null ? null : (d5 & 7),
+      knownBits: 30, fmtDist: valid ? 0 : 15
+    };
+  }
+
+  // thiếu ô: chấm cả 32 giá trị hợp lệ, chỉ tính trên bit đã biết
+  let best = null, bestDist = Infinity, ties = 0;
+  for (let d5 = 0; d5 < 32; d5++) {
+    const cw = formatCodeword(d5);
+    const dist = popcount15((cw ^ A.val) & A.msk) + popcount15((cw ^ B.val) & B.msk);
+    if (dist < bestDist) { bestDist = dist; best = d5; ties = 1; }
+    else if (dist === bestDist) ties++;
+  }
+  // còn quá ít bit thì nhiều giá trị hợp lệ cùng khớp; đoán bừa một cái sẽ cho mặt nạ
+  // sai và làm hỏng toàn bộ dữ liệu, nên thà báo không đọc được
+  const ambiguous = ties > 1;
+  const usable = knownBits > 0 && bestDist === 0 && !ambiguous;
   return {
-    strict, valid: table.has(a) || table.has(b), score: (strict ? 2 : 0) + ((table.has(a) || table.has(b)) ? 1 : 0),
-    matchA: table.has(a), matchB: table.has(b), equal: a === b,
-    ec: d5 === null ? null : EC[(d5 >> 3) & 3],
-    mask: d5 === null ? null : (d5 & 7)
+    strict: false, valid: usable, score: usable ? 1 : 0,
+    matchA: false, matchB: false, equal: false,
+    ec: usable ? EC[(best >> 3) & 3] : null,
+    mask: usable ? (best & 7) : null,
+    knownBits, fmtDist: knownBits === 0 ? 15 : bestDist, ambiguous
   };
 }

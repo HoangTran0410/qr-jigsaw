@@ -75,12 +75,42 @@ function buildPuzzle() {
     const v = applyTransform(b, w, h, t);
     tiles.push({ w: v.w, h: v.h, bits: v.bits, truth: { col: ci + 1, row: ri + 1, t } });
   }
+
+  // mảnh nhiễu: cắt từ một QR khác nhưng cùng cỡ module, nếu khác cỡ thì bàn ghép loại được ngay
+  const nNoise = Math.min(Math.max(0, +$("gnoise").value), tiles.length);
+  const noise = [];
+  if (nNoise > 0) {
+    const q2 = makeQR(`NHIEU-${Date.now().toString(36)}`, { ec: "H", quiet: 4 });
+    const W2 = q2.M * moduleSize, px2 = new Uint8Array(W2 * W2);
+    for (let r = 0; r < q2.M; r++) for (let c = 0; c < q2.M; c++) {
+      if (!q2.mods[r * q2.M + c]) continue;
+      for (let dy = 0; dy < moduleSize; dy++) {
+        const row = (r * moduleSize + dy) * W2 + c * moduleSize;
+        for (let dx = 0; dx < moduleSize; dx++) px2[row + dx] = 1;
+      }
+    }
+    for (let k = 0; k < nNoise; k++) {
+      const src = tiles[k % tiles.length], w = src.w, h = src.h;
+      const b = new Uint8Array(w * h);
+      const ox = rndInt(Math.max(1, W2 - w)), oy = rndInt(Math.max(1, W2 - h));
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++)
+        b[y * w + x] = px2[((oy + y) % W2) * W2 + ((ox + x) % W2)];
+      noise.push({ w, h, bits: b, truth: null });
+    }
+  }
+
+  // giấu bớt mảnh
+  const nHide = Math.min(Math.max(0, +$("ghide").value), tiles.length - 1);
+  const hidden = [];
+  for (let k = 0; k < nHide; k++) hidden.push(tiles.splice(rndInt(tiles.length), 1)[0]);
+
+  const out = tiles.concat(noise);
   if ($("gshuffle").checked)
-    for (let i = tiles.length - 1; i > 0; i--) { const j = rndInt(i + 1);[tiles[i], tiles[j]] = [tiles[j], tiles[i]]; }
-  tiles.forEach((t, i) => t.name = `manh-${String(i + 1).padStart(2, "0")}.png`);
+    for (let i = out.length - 1; i > 0; i--) { const j = rndInt(i + 1);[out[i], out[j]] = [out[j], out[i]]; }
+  out.forEach((t, i) => t.name = `manh-${String(i + 1).padStart(2, "0")}.png`);
 
   const alignedCuts = [...xs.slice(1, -1), ...ys.slice(1, -1)].filter(p => p % moduleSize === 0).length;
-  return { qr, px, W, moduleSize, tiles, colW, rowH, alignedCuts };
+  return { qr, px, W, moduleSize, tiles: out, hidden, noise, colW, rowH, alignedCuts, rows, cols };
 }
 
 export function bitsToCanvas(bits, w, h, scale) {
@@ -102,7 +132,7 @@ function showPuzzle() {
   const th = $("gthumbs"); th.innerHTML = "";
   f.tiles.forEach((t, i) => {
     const d = document.createElement("div");
-    d.className = "th"; d.title = `${t.name} · ${t.w}×${t.h} · ${TRANSFORM_NAMES[t.truth.t]}`;
+    d.className = "th"; d.title = `${t.name} · ${t.w}×${t.h} · ${t.truth ? TRANSFORM_NAMES[t.truth.t] : "mảnh nhiễu, không thuộc đề"}`;
     d.appendChild(bitsToCanvas(t.bits, t.w, t.h, 1));
     const b = document.createElement("b"); b.textContent = i + 1;
     d.appendChild(b); th.appendChild(d);
@@ -110,9 +140,13 @@ function showPuzzle() {
   $("gcount").textContent = `· ${f.tiles.length} mảnh`;
   const q = f.qr;
   $("forgestate").innerHTML = `<span class="tag good">v${q.version} · ${q.ec} · mặt nạ ${q.mask} · ${f.W}×${f.W}px</span>`;
-  $("ghint").innerHTML = f.alignedCuts === 0
+  const lossyNote = (f.hidden.length || f.noise.length)
+    ? ` Đã giấu ${f.hidden.length} mảnh và thêm ${f.noise.length} mảnh nhiễu — bên bàn ghép phải bật “Đề có thể thiếu/thừa mảnh”`
+      + (f.noise.length ? ` và đặt “Tối đa mảnh bỏ qua” ít nhất ${f.noise.length}` : "") + "."
+    : "";
+  $("ghint").innerHTML = (f.alignedCuts === 0
     ? "Mọi đường cắt đều xuyên qua module — bài này giải được chắc chắn."
-    : `<strong>${f.alignedCuts}</strong> đường cắt trùng biên module — bài có thể có nhiều lời giải khác nhau.`;
+    : `<strong>${f.alignedCuts}</strong> đường cắt trùng biên module — bài có thể có nhiều lời giải khác nhau.`) + lossyNote;
   ["gfeed", "gzip", "gwhole"].forEach(k => $(k).disabled = false);
 }
 
@@ -144,6 +178,8 @@ export function initForge() {
     $("gcut").value = "safe";
     $("gxform").value = "8";
     $("gshuffle").checked = true;
+    $("ghide").value = 0;
+    $("gnoise").value = 0;
     $("gmake").click();
   });
   
@@ -172,6 +208,8 @@ export function initForge() {
   QR: version ${f.qr.version}, sửa lỗi ${f.qr.ec}, mặt nạ ${f.qr.mask}
   Ảnh gốc: ${f.W}x${f.W} px, ${f.moduleSize} px mỗi module, viền trắng ${f.qr.quiet} module
   Lưới cắt: ${f.rowH.length} hàng x ${f.colW.length} cột
+  Số mảnh trong gói: ${f.tiles.length} (${f.tiles.length - f.noise.length} thật + ${f.noise.length} nhiễu)
+  Số mảnh đã bị giấu: ${f.hidden.length}
   Chiều rộng các cột: ${f.colW.join(", ")}
   Chiều cao các hàng: ${f.rowH.join(", ")}
   Số đường cắt trùng biên module: ${f.alignedCuts}

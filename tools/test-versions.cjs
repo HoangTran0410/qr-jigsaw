@@ -13,3 +13,4 @@ for(const f of fs.readdirSync(__dirname+'/fixtures/qrs').filter(x=>x.endsWith('.
 const big=loadBits(__dirname+'/fixtures/qr-goc.png');
 for(const seed of [1,7,42,99]){tot++; if(run('v40 s'+seed,big,4,seed))pass++;}
 console.log(`\nĐáp án đúng nằm trong danh sách: ${pass}/${tot}`);
+process.exit(pass === tot ? 0 : 1);

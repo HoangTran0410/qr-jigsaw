@@ -64,13 +64,17 @@ const vz=sandbox.__vz;
 console.log('W='+W+' · scale='+vz.scale+' · trace tìm kiếm='+(res.trace.length)+' · tổng khung='+vz.trace.length);
 vz.i=vz.trace.length; sandbox.vizRedraw();
 const cv=els['vizstage'].child;
+let fail=0;
 if(vz.scale===1){
   let diff=0;
   for(let y=0;y<W;y++)for(let x=0;x<W;x++) if((cv.buf[(y*W+x)*4]<128?1:0)!==px[y*W+x]) diff++;
   console.log('khung cuối so với ảnh gốc: lệch '+diff+' px'+(diff===0?'  ✔':'  ✘'));
+  if(diff!==0) fail++;
 } else console.log('khung cuối bị thu nhỏ ('+cv.width+'px) nên không so từng điểm');
 console.log('dòng chú thích:', els['vizinfo'].textContent);
 let gaps=0;
 for(let i=0;i<cv.width*cv.height;i++) if(cv.buf[i*4]===232&&cv.buf[i*4+1]===235&&cv.buf[i*4+2]===230) gaps++;
 console.log('điểm nền còn sót (khe hở giữa các mảnh):', gaps);
+if(gaps!==0) fail++;
 console.log('bản ghi bị cắt:', vz.truncated);
+process.exit(fail?1:0);

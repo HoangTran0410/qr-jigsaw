@@ -50,29 +50,61 @@ export function detectModuleSize(tiles) {
 }
 
 /* ---------- step 2: geometry ---------- */
-export function detectGeometry(tiles, moduleSize, preferQuiet) {
-  let area = 0;
-  for (const t of tiles) area += t.w * t.h;
-  const W = Math.round(Math.sqrt(area));
-  if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
-  if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
-  const total = W / moduleSize;
+export function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
+  const { lossy = false, minCoverage = 0.5, maxCandidates = 24, version = 0, maxSkip = 0 } = opts;
+  let area = 0, maxDim = 0;
+  for (const t of tiles) { area += t.w * t.h; if (t.w > maxDim) maxDim = t.w; if (t.h > maxDim) maxDim = t.h; }
+  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
+
+  if (!lossy) {
+    const W = Math.round(Math.sqrt(area));
+    if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
+    if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
+    const total = W / moduleSize;
+    const options = [];
+    for (let q = 0; q <= 8; q++) {
+      const size = total - 2 * q;
+      if (size >= 21 && (size - 17) % 4 === 0) {
+        const v = (size - 17) / 4;
+        if (v >= 1 && v <= 40 && (version === 0 || v === version))
+          options.push({ version: v, quiet: q, size, W, total, coverage: 1 });
+      }
+    }
+    if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
+    options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
+    return { W, total, options };
+  }
+
+  // nới lỏng: không suy ngược cạnh ảnh từ diện tích nữa, mà liệt kê rồi thử dần
+  // các mảnh sẽ bị bỏ qua không cần nhét vừa ảnh, nên nới trần diện tích
+  // đúng bằng tổng diện tích của maxSkip mảnh lớn nhất
+  const areasDesc = tiles.map(t => t.w * t.h).sort((a, b) => b - a);
+  let skipSlack = 0;
+  for (let i = 0; i < Math.min(maxSkip, areasDesc.length); i++) skipSlack += areasDesc[i];
   const options = [];
-  for (let q = 0; q <= 8; q++) {
-    const size = total - 2 * q;
-    if (size >= 21 && (size - 17) % 4 === 0) {
-      const v = (size - 17) / 4;
-      if (v >= 1 && v <= 40) options.push({ version: v, quiet: q, size });
+  for (let v = 1; v <= 40; v++) {
+    if (version > 0 && v !== version) continue;
+    const size = v * 4 + 17;
+    for (let q = 0; q <= 8; q++) {
+      const total = size + 2 * q, W = total * moduleSize;
+      if (W < maxDim) continue;                    // có mảnh không nhét vừa
+      if (area - skipSlack > W * W) continue;       // trừ phần mảnh thừa được phép bỏ, phần còn lại phải nhét vừa
+      if (area < minCoverage * W * W) continue;    // thiếu quá nhiều thì có ghép cũng vô nghĩa
+      options.push({ version: v, quiet: q, size, W, total,
+                     coverage: area / (W * W), fit: Math.abs(W * W - area) });
     }
   }
-  if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
-  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
-  options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
-  return { W, total, options };
+  if (!options.length)
+    throw new Error(`Không có cỡ ảnh QR nào chứa vừa ${area} px mảnh với cỡ module ${moduleSize} px.`);
+  // khít nhất trước — dùng khoảng cách hai chiều để mảnh thừa không đẩy cỡ ảnh nhỏ lên đầu
+  options.sort((a, b) => (a.fit - b.fit) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
+  if (options.length > maxCandidates) options.length = maxCandidates;
+  return { W: options[0].W, total: options[0].total, options };
 }
 
 /* ---------- step 4: candidate offsets ---------- */
-export function candidateOffsets(tiles, W) {
+export function candidateOffsets(tiles, W, opts = {}) {
+  const { lossy = false } = opts;
   const dims = [...new Set(tiles.flatMap(t => [t.w, t.h]))];
   const N = tiles.length, minDim = Math.min(...dims);
   const maxParts = Math.min(N, Math.floor(W / minDim));
@@ -84,14 +116,20 @@ export function candidateOffsets(tiles, W) {
     for (let o = 0; o <= W; o++) if (prev[o]) for (const d of dims) if (o + d <= W) cur[o + d] = 1;
     reach.push(cur);
   }
-  // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
   const ok = new Uint8Array(W + 1);
-  for (let C = 1; C <= Math.min(N, maxParts); C++) {
-    if (N % C !== 0) continue;
-    for (let k = 0; k <= C; k++) {
-      const a = reach[k], b = reach[C - k];
-      if (!a || !b) continue;
-      for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+  if (lossy) {
+    // thiếu hoặc thừa mảnh thì lưới không còn là tích số: chỉ đòi vị trí phải tới được
+    for (let k = 0; k <= maxParts; k++) for (let o = 0; o <= W; o++) if (reach[k][o]) ok[o] = 1;
+    ok[0] = 1;
+  } else {
+    // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
+    for (let C = 1; C <= Math.min(N, maxParts); C++) {
+      if (N % C !== 0) continue;
+      for (let k = 0; k <= C; k++) {
+        const a = reach[k], b = reach[C - k];
+        if (!a || !b) continue;
+        for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+      }
     }
   }
   const offs = [];
