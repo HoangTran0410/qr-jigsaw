@@ -132,7 +132,7 @@ function showPuzzle() {
   const th = $("gthumbs"); th.innerHTML = "";
   f.tiles.forEach((t, i) => {
     const d = document.createElement("div");
-    d.className = "th"; d.title = `${t.name} · ${t.w}×${t.h} · ${TRANSFORM_NAMES[t.truth.t]}`;
+    d.className = "th"; d.title = `${t.name} · ${t.w}×${t.h} · ${t.truth ? TRANSFORM_NAMES[t.truth.t] : "mảnh nhiễu, không thuộc đề"}`;
     d.appendChild(bitsToCanvas(t.bits, t.w, t.h, 1));
     const b = document.createElement("b"); b.textContent = i + 1;
     d.appendChild(b); th.appendChild(d);
