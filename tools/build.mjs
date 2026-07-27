@@ -11,7 +11,7 @@ const read = p => readFileSync(resolve(ROOT, p), 'utf8');
 const CORE = ['src/core/tables.js', 'src/core/geometry.js', 'src/core/template.js',
               'src/core/encoder.js', 'src/core/decoder.js', 'src/core/solver.js'];
 const UI = ['src/ui/state.js', 'src/ui/tabs.js', 'src/ui/intake.js', 'src/ui/render.js',
-            'src/ui/zip.js', 'src/ui/vizgraph.js', 'src/ui/viz.js', 'src/ui/forge.js', 'src/ui/solve.js', 'src/ui/main.js'];
+            'src/ui/zip.js', 'src/ui/viz.js', 'src/ui/forge.js', 'src/ui/solve.js', 'src/ui/main.js'];
 
 const strip = src => src
   .replace(/^import\s[^\n]*?;\s*$/gm, '')          // bỏ import
@@ -76,8 +76,7 @@ let html = read('index.html')
 const REQUIRED = ['tabbar', 'pane-forge', 'pane-solve', 'buildPuzzle', 'makeZip', 'cutSizes',
   'makeQR', 'decodeQR', 'rsDecodeBlock', 'function solve', 'latticePhase', 'vizSetup',
   'runSolve', 'initTabs', '__QR_CORE_SRC__', 'id="viz"', 'id="cancel"', 'id="tmo"', 'id="vizrange"',
-  'id="ver"', 'id="lossy"', 'id="skip"', 'id="r-unknown"', 'id="r-conf"', 'id="ghide"', 'id="gnoise"',
-  'id="vizmode-board"', 'id="vizmode-graph"', 'id="vizgstage"'];
+  'id="ver"', 'id="lossy"', 'id="skip"', 'id="r-unknown"', 'id="r-conf"', 'id="ghide"', 'id="gnoise"'];
 const missing = REQUIRED.filter(k => !html.includes(k));
 if (missing.length) throw new Error('bản gộp thiếu: ' + missing.join(', '));
 if (/^\s*(import|export)\s/m.test(coreSrc + uiSrc)) throw new Error('còn sót import/export trong bản gộp');

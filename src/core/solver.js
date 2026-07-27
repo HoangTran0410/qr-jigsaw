@@ -89,7 +89,7 @@ export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tol
 /* ---------- step 6: exact cover + module-uniformity search ---------- */
 export function search(cands, W, moduleSize, opts = {}) {
   const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
-          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0, tplMod = null, onTrace = null } = opts;
+          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0, tplMod = null } = opts;
   const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
   const modsPerSide = W / moduleSize;
   const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
@@ -104,12 +104,7 @@ export function search(cands, W, moduleSize, opts = {}) {
   let skipsUsed = 0, skippedArea = 0;
   let nodes = 0, exhausted = true, stop = false, backtracks = 0, timedOut = false;
 
-  // onTrace phát mọi sự kiện cho phần visualize không gian lời giải — không dính trần
-  // traceCap (trần đó chỉ dành cho bản ghi phát lại bàn ghép)
-  const rec = ev => {
-    if (onTrace) onTrace(ev);
-    if (trace && trace.length < traceCap) trace.push(ev);
-  };
+  const rec = ev => { if (trace && trace.length < traceCap) trace.push(ev); };
   const overlaps = c => rects.some(r =>
     c.x < r.x + r.w && r.x < c.x + c.w && c.y < r.y + r.h && r.y < c.y + c.h);
 
@@ -259,7 +254,6 @@ export function solve(tiles, opts = {}) {
     const tried = [];
     let fallback = null;   // phương án ghép kín được nhưng chưa giải mã được, giữ lại phòng khi không còn gì hơn
     for (const opt of geo.options) {
-      if (opts.onTrace) opts.onTrace({ k: "geo", version: opt.version, quiet: opt.quiet, W: opt.W });
       if (lossy && deadline && Date.now() >= deadline) {
         log("Hết hạn giờ chung, dừng thử thêm phương án hình học.", "err");
         break;

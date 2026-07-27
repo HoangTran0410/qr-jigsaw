@@ -32,7 +32,6 @@ node tools/test-intake.cjs       # xoá từng mảnh trong khay (fake DOM)
 node tools/test-e2e.cjs          # generate → offset cut → rotate/flip → solve → decode (20 trials)
 node tools/test-worker.cjs       # runs the CORE + WORKER_GLUE extracted from the built HTML
 node tools/test-viz.cjs [seed] [grid] [reps]   # replay's final frame must equal the original image
-node tools/test-vizgraph.cjs     # model cây radial: bất biến tua, toạ độ, cây theo phương án cỡ ảnh
 node tools/test-reassembly.cjs   # needs pngjs
 node tools/test-versions.cjs     # needs pngjs
 node tools/solve-folder.cjs DIR  # CLI solve of a folder of tile PNGs; needs pngjs
@@ -114,12 +113,6 @@ Build emits two artifacts: `dist/ban-ghep-qr.html` (core inlined as a `text/plai
 `src/ui/solve.js` prefers `new Worker(WORKER_URL, {type:"module"})`. In the single-file bundle `WORKER_URL` is `null`, so it builds a Blob worker from `globalThis.__QR_CORE_SRC__` + the inline `WORKER_GLUE` string. If both fail (e.g. `file://` restrictions), it falls back to solving on the main thread.
 
 **`WORKER_GLUE` in `src/ui/solve.js` duplicates `src/worker.js`.** Change one and you must change the other; `tools/test-worker.cjs` exercises the `WORKER_GLUE` copy specifically.
-
-Besides `log`/`stage`/`done`/`error`, the worker also posts `viztrace` batches (the
-core's `opts.onTrace` events, gated by `opts.trace`, capped at 100,000 — mirrored by
-`VG_LOG_CAP` in `src/ui/vizgraph.js`) feeding the "solution space" radial-tree view.
-The model half of `vizgraph.js` is DOM-free and deterministic — scrubbing rebuilds it
-by re-ingesting the log — and is tested by `tools/test-vizgraph.cjs`.
 
 ## Layout
 

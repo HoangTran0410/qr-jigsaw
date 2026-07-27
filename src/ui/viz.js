@@ -1,6 +1,5 @@
 import { $, state } from './state.js';
 import { applyTransform, TRANSFORM_NAMES } from '../core/index.js';
-import { vgLive, vizgraphShow, vizgraphOnRange, vizgraphPlay } from './vizgraph.js';
 
 // Phát lại quá trình tìm kiếm, kết thúc bằng lời giải hoàn chỉnh.
 
@@ -44,9 +43,8 @@ export function vizSetup(res) {
     + `Thuật toán luôn chọn mảnh còn ít lựa chọn nhất để đặt trước. `
     + (vz.truncated ? "Bản ghi đã đạt giới hạn 6000 bước nên phần giữa bị lược; đoạn cuối dựng thẳng lời giải hoàn chỉnh."
                     : "Đoạn cuối dựng lại lời giải hoàn chỉnh.");
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches && vgLive.view === "board") vizPlay(true);
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) vizPlay(true);
   else vizRedraw();
-  setVizView(vgLive.view);   // giữ góc nhìn người dùng đang chọn, đồng bộ lại slider
 }
 
 function tileCanvas(i, t) {
@@ -120,8 +118,7 @@ function vizPlay(on) {
   cancelAnimationFrame(vz.raf);
   if (!vz.playing) return;
   const step = () => {
-    // bảo vệ đối xứng với vizgraphPlay — đổi góc nhìn là vòng phát của góc nhìn cũ phải tự dừng
-    if (!vz.playing || vgLive.view !== "board") { vz.playing = false; $("vizplay").textContent = "Phát"; return; }
+    if (!vz.playing) return;
     const sp = +$("vizspeed").value;
     vz.i = Math.min(vz.trace.length, vz.i + sp);
     $("vizrange").value = vz.i;
@@ -133,22 +130,7 @@ function vizPlay(on) {
   vz.raf = requestAnimationFrame(step);
 }
 
-export function setVizView(v) {
-  vgLive.view = v;
-  $("vizmode-board").classList.toggle("on", v === "board");
-  $("vizmode-graph").classList.toggle("on", v === "graph");
-  $("vizstage").hidden = v !== "board";
-  $("vizgstage").hidden = v !== "graph";
-  if (v === "graph") vizgraphShow();
-  else { $("vizrange").disabled = false; $("vizrange").max = vz.trace.length; $("vizrange").value = vz.i; vizRedraw(); }
-}
-
 export function initViz() {
-  $("vizplay").addEventListener("click", () => { if (vgLive.view === "graph") vizgraphPlay(); else vizPlay(); });
-  $("vizrange").addEventListener("input", e => {
-    if (vgLive.view === "graph") { vizgraphOnRange(+e.target.value); return; }
-    vizPlay(false); vz.i = +e.target.value; vizRedraw();
-  });
-  $("vizmode-board").addEventListener("click", () => setVizView("board"));
-  $("vizmode-graph").addEventListener("click", () => setVizView("graph"));
+  $("vizplay").addEventListener("click", () => vizPlay());
+  $("vizrange").addEventListener("input", e => { vizPlay(false); vz.i = +e.target.value; vizRedraw(); });
 }

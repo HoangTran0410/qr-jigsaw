@@ -1,7 +1,6 @@
 import { $, state, log, resetLog } from './state.js';
 import { render, modsToCanvas } from './render.js';
-import { vizSetup, setVizView } from './viz.js';
-import { vizgraphReset, vizgraphIngest, vizgraphFinish } from './vizgraph.js';
+import { vizSetup } from './viz.js';
 import { solve } from '../core/index.js';
 
 // Điều phối việc ghép: ưu tiên chạy trong Web Worker, có nút dừng và thanh trạng thái.
@@ -29,19 +28,10 @@ const WORKER_GLUE = `
 self.onmessage = e => {
   const d = e.data;
   try {
-    const extra = {
+    const res = solve(d.tiles, Object.assign({}, d.opts, {
       log: m => self.postMessage({ type: "log", msg: m }),
       onStage: s => self.postMessage({ type: "stage", s })
-    };
-    let buf = [], last = Date.now(), n = 0, sent = 0;
-    const flush = () => { if (buf.length) { self.postMessage({ type: "viztrace", evs: buf }); buf = []; } last = Date.now(); };
-    if (d.opts.trace) extra.onTrace = ev => {
-      if (sent >= 100000) return;
-      sent++; buf.push(ev);
-      if (buf.length >= 2000 || ((++n & 255) === 0 && Date.now() - last > 100)) flush();
-    };
-    const res = solve(d.tiles, Object.assign({}, d.opts, extra));
-    if (d.opts.trace) flush();
+    }));
     for (const r of res.results) delete r.px;   // ảnh pixel quá nặng để gửi qua lại
     self.postMessage({ type: "done", res: res });
   } catch (err) {
@@ -92,18 +82,10 @@ async function runSolve() {
   if (+$("quiet").value >= 0) opts.preferQuiet = +$("quiet").value;
   if (+$("ver").value > 0) opts.version = +$("ver").value;
 
-  if (opts.trace) {   // xem trực tiếp: mở panel ngay từ lúc bắt đầu, nhảy sang góc nhìn graph
-    vizgraphReset();
-    $("vizpanel").hidden = false;
-    setVizView("graph");
-    $("vizrange").disabled = true;
-  }
-
   setBusy(true, "Đang chuẩn bị…");
   const t0 = performance.now();
 
   const finish = async res => {
-    vizgraphFinish();
     if (res.lossy)
       log("Đã phải dùng chế độ chịu lỗi: bản ghép có vùng chưa biết, nội dung đọc ra dựa một phần vào khả năng sửa lỗi của QR. Hãy xem mục Độ chắc chắn.", "err");
     log(`Xong trong ${Math.round(performance.now() - t0)} ms.`, "ok");
@@ -118,7 +100,6 @@ async function runSolve() {
     vizSetup(res);
   };
   const fail = msg => {
-    vizgraphFinish();
     log(msg, "err");
     setBusy(false, "");
     $("stage").innerHTML = `<p class="empty">${msg}</p>`;
@@ -133,9 +114,7 @@ async function runSolve() {
       else if (d.type === "stage") {
         if (d.s.phase === "geometry") setBusy(true, `Ảnh gốc ${d.s.W}×${d.s.W} px · ${d.s.total} module — đang dò vị trí…`);
         else setBusy(true, `Đang duyệt ${d.s.nodes.toLocaleString("vi-VN")} nhánh · ${d.s.found} lời giải`);
-      }
-      else if (d.type === "viztrace") vizgraphIngest(d.evs);
-      else if (d.type === "done") { w.terminate(); solveWorker = null; finish(d.res); }
+      } else if (d.type === "done") { w.terminate(); solveWorker = null; finish(d.res); }
       else if (d.type === "error") { w.terminate(); solveWorker = null; fail(d.msg); }
     };
     w.onerror = () => { w.terminate(); solveWorker = null; workerUsable = false; fail("Không chạy được luồng nền, hãy thử lại."); };
@@ -144,11 +123,7 @@ async function runSolve() {
     log("Trình duyệt không cho mở luồng nền khi mở file trực tiếp — chạy trên luồng chính, giao diện sẽ đứng vài giây.", "err");
     setBusy(true, "Đang ghép trên luồng chính…");
     await new Promise(r => setTimeout(r, 60));
-    try {
-      const local = Object.assign({}, opts, { log });
-      if (opts.trace) local.onTrace = ev => vizgraphIngest([ev]);
-      finish(solve(state.tiles, local));
-    }
+    try { finish(solve(state.tiles, Object.assign({}, opts, { log }))); }
     catch (e) { fail(e.message); }
   }
 }
@@ -156,7 +131,6 @@ async function runSolve() {
 export function initSolve() {
   $("run").addEventListener("click", runSolve);
   $("cancel").addEventListener("click", () => {
-    vizgraphFinish();   // huỷ giữa chừng cũng phải khép vòng ăn log — không thì rAF quay mãi và slider khoá vĩnh viễn
     if (solveWorker) { solveWorker.terminate(); solveWorker = null; }
     setBusy(false, "");
     log("Đã dừng theo yêu cầu.", "err");

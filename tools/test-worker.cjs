@@ -59,17 +59,6 @@ for(const viz of [false,true]){
   check(r.results.every(x=>!('px' in x)),`viz=${viz}: worker phải gỡ px trước khi gửi`);
   check(viz ? r.trace && r.trace.length>0 : true,`viz=${viz}: bật trace thì phải có bản ghi`);
   check(msgs.some(m=>m.type==='log'),`viz=${viz}: worker phải gửi log về`);
-  const vt = msgs.filter(m => m.type === 'viztrace');
-  check(viz ? vt.length > 0 : vt.length === 0,
-    `viz=${viz}: ${viz ? 'phải có' : 'không được có'} thông điệp viztrace (thực tế ${vt.length})`);
-  if (viz) {
-    const evs = vt.flatMap(m => m.evs);
-    check(evs.length > 0 && evs[0].k === 'geo', 'viztrace: mở đầu bằng sự kiện geo');
-    check(evs.some(ev => ev.k === 'put'), 'viztrace: phải có sự kiện put');
-    check(evs.some(ev => ev.k === 'sol'), 'viztrace: phải có sự kiện sol');
-    check(evs.length <= 100000, `viztrace: không vượt trần 100k (thực tế ${evs.length})`);
-    check(vt.every(m => m.evs.length <= 2000), 'viztrace: mỗi lô tối đa 2000 sự kiện');
-  }
 }
 console.log(`Worker (CORE + WORKER_GLUE của bản gộp): ${pass} đạt, ${fail} hỏng`);
 process.exit(fail?1:0);
