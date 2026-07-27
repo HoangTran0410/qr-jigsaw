@@ -84,10 +84,10 @@ Options that only matter on the lossy path:
 - `minCoverage` — default 0.5. Rejects image sizes the tiles cover less of than this, and prunes branches that skip past it.
 - `version` — pin the QR version, shrinking the candidate list.
 
-Two constants in `solver.js` exist purely because the lossy search space is enormous:
+Two constants in `solver.js` relate to the cost of large solution sets:
 
-- `STOP_MARGIN = 4` — the tight early-stop (`errors === 0 && erasures === 0`) essentially never fires in lossy mode, since there are almost always erasures. Lossy instead stops at `errors === 0` **plus** at least `STOP_MARGIN` unused parity symbols. Fewer than that and the chance a *wrong* assembly matches by luck is not small enough across hundreds of thousands of candidates.
-- `MAX_KEPT = 400` — the lossy solution cap is `maxSolutions × 100`, up to 200 000. Keeping every distinct assembly (each with a `px` buffer) was measured at 2.1 GB RSS, i.e. an OOM inside a browser Worker that surfaces to the user as the misleading "Không chạy được luồng nền". When `built` reaches `MAX_KEPT` it is ranked with `rankSolutions` and trimmed to half.
+- `STOP_MARGIN = 4` — the tight early-stop (`errors === 0 && erasures === 0`) essentially never fires in lossy mode, since there are almost always erasures. Lossy instead stops at `errors === 0` **plus** at least `STOP_MARGIN` unused parity symbols. This constant is **lossy mode only**. Fewer than that and the chance a *wrong* assembly matches by luck is not small enough across hundreds of thousands of candidates.
+- `MAX_KEPT = 400` — trims solutions when they exceed `maxSolutions × 100`, keeping memory bounded. The user input `#cap` allows up to 50,000, so up to 5,000,000 solutions are possible; defaults to `2,000 × 100 = 200,000`. Keeping every distinct assembly (each with a `px` buffer) was measured at 2.1 GB RSS, i.e. an OOM inside a browser Worker that surfaces to the user as the misleading "Không chạy được luồng nền". When `built` reaches `MAX_KEPT` it is ranked with `rankSolutions` and trimmed to half. This limit applies to **both tight and lossy paths**.
 
 `assemble()` still builds a pixel-resolution `pxKnown` internally — it is where the `known` module mask comes from — but it is deliberately **not** attached to solution objects: nothing in the UI reads it and it doubled the memory per solution. `px` **is** attached and must stay: `tools/test-e2e.cjs` and `tools/test-reassembly.cjs` compare against it, and `src/worker.js` / `WORKER_GLUE` delete it before posting.
 

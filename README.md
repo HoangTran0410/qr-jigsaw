@@ -42,8 +42,9 @@ tools/test-*.cjs      bộ test chạy trên bản đã gộp
 Bốn ràng buộc, theo thứ tự mạnh dần:
 
 1. **Hình học** — tổng diện tích các mảnh cho cạnh ảnh; độ dài các đoạn đen/trắng cho
-   cỡ module; tập đường cắt hợp lệ suy ra bằng quy hoạch động, có ràng buộc số cột
-   phải là ước của số mảnh.
+   cỡ module; tập đường cắt hợp lệ suy ra bằng quy hoạch động. **Chế độ chặt** có
+   ràng buộc số cột phải là ước của số mảnh; **chế độ chịu lỗi** bỏ ràng buộc này vì
+   lưới không còn là tích số khi thiếu hoặc thừa mảnh.
 2. **Khuôn QR** — ô định vị, ô căn chỉnh, timing, version info, viền trắng.
 3. **Pha lưới module** — các đường đổi màu trong một mảnh phải rơi đúng dư số ứng với
    vị trí đặt nó.
