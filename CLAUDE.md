@@ -29,6 +29,7 @@ node tools/test-search.cjs       # search skips noise tiles
 node tools/test-lossy.cjs        # end-to-end: hidden tiles, noise tiles
 node tools/test-forge.cjs        # forge runs for every hide × noise combination (fake DOM)
 node tools/test-intake.cjs       # xoá từng mảnh trong khay (fake DOM)
+node tools/test-autolossy.cjs    # bộ giải fail khi chưa bật lossy → UI tự bật rồi chạy lại (fake DOM)
 node tools/test-e2e.cjs          # generate → offset cut → rotate/flip → solve → decode (20 trials)
 node tools/test-worker.cjs       # runs the CORE + WORKER_GLUE extracted from the built HTML
 node tools/test-viz.cjs [seed] [grid] [reps]   # replay's final frame must equal the original image
@@ -84,6 +85,8 @@ Options that only matter on the lossy path:
 - `maxSkip` — how many tiles `search` may leave unplaced. **Extra/foreign tiles need this set to at least the number of foreign tiles; `lossy` alone will not do it.** It defaults to 0, and at 0 the geometry filter rejects the correct image size (total area exceeds `W²`) *and* `search` has no budget to drop anything.
 - `minCoverage` — default 0.5. Rejects image sizes the tiles cover less of than this, and prunes branches that skip past it.
 - `version` — pin the QR version, shrinking the candidate list.
+
+The UI flips the switch itself: when a run fails while `#lossy` was unchecked, `runSolve` in `src/ui/solve.js` ticks the box and reruns once — solver errors only, worker-spawn failures do not trigger it, and the second run cannot loop because it reads the now-checked box. Core semantics are unchanged.
 
 Two constants in `solver.js` relate to the cost of large solution sets:
 

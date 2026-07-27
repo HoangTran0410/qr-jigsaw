@@ -65,8 +65,9 @@ function setBusy(on, msg) {
   $("status").textContent = msg || "";
 }
 
-async function runSolve() {
+async function runSolve(retryNote) {
   resetLog();
+  if (retryNote) log(retryNote, "err");
   state.res = null; state.decoded = []; state.idx = 0; state.showSeams = false;
   $("badge").innerHTML = ""; $("mappanel").hidden = true; $("vizpanel").hidden = true;
   const opts = {
@@ -105,6 +106,16 @@ async function runSolve() {
     $("stage").innerHTML = `<p class="empty">${msg}</p>`;
   };
 
+  // Bộ giải bó tay mà chưa bật chế độ chịu lỗi: tự bật rồi chạy lại đúng một lần —
+  // lượt sau đọc checkbox nên opts.lossy = true, không thể lặp. Lỗi mở worker không đi qua đây.
+  const failSolve = msg => {
+    if (!opts.lossy) {
+      $("lossy").checked = true;
+      return runSolve(`Không ghép được: ${msg} — tự bật “Đề có thể thiếu/thừa mảnh” rồi thử lại.`);
+    }
+    fail(msg);
+  };
+
   const w = spawnWorker();
   if (w) {
     solveWorker = w;
@@ -115,7 +126,7 @@ async function runSolve() {
         if (d.s.phase === "geometry") setBusy(true, `Ảnh gốc ${d.s.W}×${d.s.W} px · ${d.s.total} module — đang dò vị trí…`);
         else setBusy(true, `Đang duyệt ${d.s.nodes.toLocaleString("vi-VN")} nhánh · ${d.s.found} lời giải`);
       } else if (d.type === "done") { w.terminate(); solveWorker = null; finish(d.res); }
-      else if (d.type === "error") { w.terminate(); solveWorker = null; fail(d.msg); }
+      else if (d.type === "error") { w.terminate(); solveWorker = null; failSolve(d.msg); }
     };
     w.onerror = () => { w.terminate(); solveWorker = null; workerUsable = false; fail("Không chạy được luồng nền, hãy thử lại."); };
     w.postMessage({ tiles: state.tiles, opts });
@@ -124,12 +135,12 @@ async function runSolve() {
     setBusy(true, "Đang ghép trên luồng chính…");
     await new Promise(r => setTimeout(r, 60));
     try { finish(solve(state.tiles, Object.assign({}, opts, { log }))); }
-    catch (e) { fail(e.message); }
+    catch (e) { await failSolve(e.message); }
   }
 }
 
 export function initSolve() {
-  $("run").addEventListener("click", runSolve);
+  $("run").addEventListener("click", () => runSolve());
   $("cancel").addEventListener("click", () => {
     if (solveWorker) { solveWorker.terminate(); solveWorker = null; }
     setBusy(false, "");
