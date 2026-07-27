@@ -17,10 +17,16 @@ node tools/build.mjs            # or: npm run build
 
 The multi-file version must be served over HTTP (module Web Worker). `dist/ban-ghep-qr.html` is a single file that opens via `file://`.
 
-Tests. **Every test loads `dist/qr-core.cjs` or `dist/ban-ghep-qr.html`, so rebuild first** — otherwise you are testing stale code:
+Tests. **Every test loads `dist/qr-core.cjs` or `dist/ban-ghep-qr.html`, so rebuild first** — otherwise you are testing stale code. `npm test` runs the build then every file below in order; `pngjs` is a declared devDependency (needed by the last three):
 
 ```bash
 node tools/build.mjs
+node tools/test-erasure.cjs      # Reed–Solomon erasure correction, block-level and full-code
+node tools/test-format.cjs       # format info recovered from the remaining bits
+node tools/test-known.cjs        # a full-tile puzzle must produce an all-1 known mask
+node tools/test-geometry.cjs     # image size inference when tiles are missing
+node tools/test-search.cjs       # search skips noise tiles
+node tools/test-lossy.cjs        # end-to-end: hidden tiles, noise tiles
 node tools/test-e2e.cjs          # generate → offset cut → rotate/flip → solve → decode (20 trials)
 node tools/test-worker.cjs       # runs the CORE + WORKER_GLUE extracted from the built HTML
 node tools/test-viz.cjs [seed] [grid] [reps]   # replay's final frame must equal the original image
@@ -28,11 +34,6 @@ node tools/test-reassembly.cjs   # needs pngjs
 node tools/test-versions.cjs     # needs pngjs
 node tools/solve-folder.cjs DIR  # CLI solve of a folder of tile PNGs; needs pngjs
 ```
-
-Two caveats:
-
-- `npm test` is broken — it references `tools/test-core.cjs` and `tools/test-solver.cjs`, which do not exist. Run the individual test files above.
-- `pngjs` is used by three tools but is not declared in `package.json` and there is no `node_modules/`. Install it (`npm i -D pngjs`) before running those three.
 
 ## Architecture
 
@@ -58,6 +59,12 @@ Two caveats:
 8. **Decode** (`decodeQR`, `readFormat`) — Reed–Solomon with Berlekamp–Massey + Chien + Forney.
 
 **The correctness criterion is `errors === 0`.** A *wrong* reassembly can still decode to text, because QR error correction papers over the mistakes. Only a solution needing zero corrected codewords is certain. Results are sorted by `errors` then by format-info `score`; `onSolution` stops the search early when it hits `errors === 0`.
+
+**When pieces are missing, `errors === 0` is not enough.** Uncovered modules are
+tracked in a `known` mask and passed to `decodeQR` as Reed–Solomon erasures. After
+correction, `margin = min(nsym − 2·errors − erasures)` across blocks says how much
+redundancy is left to *verify* the answer with. At `margin === 0` nothing verifies
+the result and garbage decodes cleanly. Sort order is `errors` then `margin`.
 
 Known limitation: if every cut lands exactly on a module boundary, constraint 6 disappears and there can be thousands of equally valid solutions. `solve()` reports `alignedOffsets` and the UI warns. The forge's default `safe` cut mode never produces that situation.
 
