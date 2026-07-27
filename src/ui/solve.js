@@ -28,10 +28,19 @@ const WORKER_GLUE = `
 self.onmessage = e => {
   const d = e.data;
   try {
-    const res = solve(d.tiles, Object.assign({}, d.opts, {
+    const extra = {
       log: m => self.postMessage({ type: "log", msg: m }),
       onStage: s => self.postMessage({ type: "stage", s })
-    }));
+    };
+    let buf = [], last = Date.now(), n = 0, sent = 0;
+    const flush = () => { if (buf.length) { self.postMessage({ type: "viztrace", evs: buf }); buf = []; } last = Date.now(); };
+    if (d.opts.trace) extra.onTrace = ev => {
+      if (sent >= 100000) return;
+      sent++; buf.push(ev);
+      if (buf.length >= 2000 || ((++n & 255) === 0 && Date.now() - last > 100)) flush();
+    };
+    const res = solve(d.tiles, Object.assign({}, d.opts, extra));
+    if (d.opts.trace) flush();
     for (const r of res.results) delete r.px;   // ảnh pixel quá nặng để gửi qua lại
     self.postMessage({ type: "done", res: res });
   } catch (err) {
