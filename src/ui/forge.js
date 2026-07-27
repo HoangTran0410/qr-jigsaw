@@ -222,7 +222,7 @@ export function initForge() {
         + (f.noise.length ? ` và đặt “Tối đa mảnh bỏ qua” = ${$("skip").value}` : "") + ".");
     }
     showPane("solve");
-  $("run").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("run").scrollIntoView({ behavior: "smooth", block: "end" });
   });
   $("gwhole").addEventListener("click", async () => {
     const f = forge.puzzle;
