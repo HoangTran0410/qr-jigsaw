@@ -93,7 +93,7 @@ export function render() {
     $("decnote").textContent = `Bản ghép có ${unknown} ô chưa biết, và phần dự phòng để tự kiểm tra kết quả gần như đã dùng hết `
       + `(chỉ còn ${b.margin}). Reed–Solomon đã bù phần thiếu, nhưng ở mức này nội dung đọc ra có thể sai. `
       + "Hãy tìm thêm mảnh còn thiếu.";
-  } else if (dec && n > 1) {
+  } else if (dec && Number.isFinite(b.errors) && n > 1) {
     const distinct = new Set(state.decoded.filter(Boolean));
     $("decnote").textContent = distinct.size === 1
       ? "Nhiều cách ghép cùng hợp lệ về hình học nhưng đều cho ra một nội dung — nội dung này chắc chắn đúng."

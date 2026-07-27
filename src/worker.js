@@ -8,7 +8,7 @@ self.onmessage = e => {
       log: m => self.postMessage({ type: 'log', msg: m }),
       onStage: s => self.postMessage({ type: 'stage', s })
     }));
-    for (const r of res.results) { delete r.px; delete r.pxKnown; }   // ảnh pixel quá nặng để gửi qua lại
+    for (const r of res.results) delete r.px;   // ảnh pixel quá nặng để gửi qua lại
     self.postMessage({ type: 'done', res });
   } catch (err) {
     self.postMessage({ type: 'error', msg: err.message });

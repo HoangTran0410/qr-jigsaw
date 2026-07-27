@@ -9,6 +9,17 @@ import { decodeQR } from './decoder.js';
 // đưa rủi ro xuống ~2⁻³² , đủ an toàn cả khi duyệt hàng trăm nghìn tổ hợp.
 const STOP_MARGIN = 4;
 
+// Giữ lại nhiều nhất bấy nhiêu lời giải. Khi không tìm được bản ghép chắc chắn, số
+// cách ghép hợp lệ có thể lên hàng chục nghìn — giữ hết vừa vô ích vừa gây tràn bộ nhớ.
+const MAX_KEPT = 400;
+
+// Xếp hạng lời giải: ít phải sửa nhất trước, rồi còn nhiều dư kiểm chứng nhất,
+// rồi format info khớp nhất.
+function rankSolutions(x, y) {
+  return (x.errors - y.errors) || (y.margin - x.margin)
+      || (y.format.score - x.format.score) || (x.format.fmtDist - y.format.fmtDist);
+}
+
 /* ---------- step 5: per-tile placement candidates ---------- */
 export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance = 0 } = {}) {
   const out = [];
@@ -238,7 +249,9 @@ export function solve(tiles, opts = {}) {
         const key = a.mods.join("");
         if (seenKeys.has(key)) return;
         seenKeys.add(key);
-        const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size, a.known) };
+        // gắn tường minh: pxKnown không ai đọc mà lại nhân đôi bộ nhớ mỗi lời giải
+        const item = { solution: sol, px: a.px, mods: a.mods, known: a.known, M: a.M,
+                       format: readFormat(a.mods, a.M, opt.quiet, opt.size, a.known) };
         try {
           const d = decodeQR(a.mods, a.M, opt.quiet, a.known);
           item.decoded = d.text; item.errors = d.errors;
@@ -247,6 +260,7 @@ export function solve(tiles, opts = {}) {
           item.decoded = null; item.errors = Infinity; item.erasures = Infinity; item.margin = -Infinity; item.blocks = [];
         }
         built.push(item);
+        if (built.length >= MAX_KEPT) { built.sort(rankSolutions); built.length = MAX_KEPT >> 1; }
         if (item.errors === 0 && item.erasures === 0) return "stop";
         // ở chế độ chịu lỗi thì gần như luôn có ô phải đoán, nên tiêu chí trên không bao giờ
         // kích hoạt. Cần còn ít nhất STOP_MARGIN ký hiệu dư chưa dùng mới dám dừng sớm —
@@ -265,8 +279,7 @@ export function solve(tiles, opts = {}) {
       log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
         + (res.timedOut ? " (hết thời gian cho phép)" : ""));
       if (!built.length) { tried.push({ opt, reason: "không ghép kín được" }); continue; }
-      built.sort((x, y) => (x.errors - y.errors) || (y.margin - x.margin)
-                        || (y.format.score - x.format.score) || (x.format.fmtDist - y.format.fmtDist));
+      built.sort(rankSolutions);
       const clean = built.filter(b => b.errors === 0 && b.erasures === 0).length;
       const readable = built.filter(b => b.decoded !== null).length;
       log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} chắc chắn đúng`);

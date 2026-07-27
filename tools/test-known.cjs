@@ -50,7 +50,7 @@ for (const ec of ['L', 'M', 'Q', 'H']) {
   check(b.known instanceof Uint8Array && b.known.length === b.M * b.M, `${ec}: phải có mặt nạ known cỡ M×M`);
   check(b.known.every(v => v === 1), `${ec}: đề đủ mảnh thì mặt nạ phải toàn 1`);
   check(b.margin > 0, `${ec}: đề đủ mảnh margin phải dương`);
-  check(b.pxKnown instanceof Uint8Array && b.pxKnown.every(v => v === 1), `${ec}: pxKnown phải toàn 1`);
+  check(b.pxKnown === undefined, `${ec}: không được gắn pxKnown vào lời giải (tốn bộ nhớ, không ai dùng)`);
 }
 
 console.log(`Mặt nạ đã biết khi đủ mảnh: ${pass} đạt, ${fail} hỏng`);
