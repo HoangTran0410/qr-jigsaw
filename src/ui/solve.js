@@ -74,15 +74,20 @@ async function runSolve() {
     tolerance: Math.max(0, +$("tol").value) / 100,
     maxSolutions: Math.max(1, +$("cap").value),
     timeoutMs: Math.max(0, +$("tmo").value) * 1000,
-    trace: $("viz").checked
+    trace: $("viz").checked,
+    lossy: $("lossy").checked,
+    maxSkip: Math.max(0, +$("skip").value)
   };
   if (+$("mod").value > 0) opts.moduleSize = +$("mod").value;
   if (+$("quiet").value >= 0) opts.preferQuiet = +$("quiet").value;
+  if (+$("ver").value > 0) opts.version = +$("ver").value;
 
   setBusy(true, "Đang chuẩn bị…");
   const t0 = performance.now();
 
   const finish = async res => {
+    if (res.lossy)
+      log("Đã phải dùng chế độ chịu lỗi: bản ghép có vùng chưa biết, nội dung đọc ra dựa một phần vào khả năng sửa lỗi của QR. Hãy xem mục Độ chắc chắn.", "err");
     log(`Xong trong ${Math.round(performance.now() - t0)} ms.`, "ok");
     if (res.timedOut)
       log("Đã chạm hạn giờ nên chưa duyệt hết. Nếu kết quả chưa đúng, hãy tăng hạn giờ hoặc số lời giải tối đa.", "err");

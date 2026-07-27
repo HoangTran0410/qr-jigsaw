@@ -75,7 +75,8 @@ let html = read('index.html')
 
 const REQUIRED = ['tabbar', 'pane-forge', 'pane-solve', 'buildPuzzle', 'makeZip', 'cutSizes',
   'makeQR', 'decodeQR', 'rsDecodeBlock', 'function solve', 'latticePhase', 'vizSetup',
-  'runSolve', 'initTabs', '__QR_CORE_SRC__', 'id="viz"', 'id="cancel"', 'id="tmo"', 'id="vizrange"'];
+  'runSolve', 'initTabs', '__QR_CORE_SRC__', 'id="viz"', 'id="cancel"', 'id="tmo"', 'id="vizrange"',
+  'id="ver"', 'id="lossy"', 'id="skip"'];
 const missing = REQUIRED.filter(k => !html.includes(k));
 if (missing.length) throw new Error('bản gộp thiếu: ' + missing.join(', '));
 if (/^\s*(import|export)\s/m.test(coreSrc + uiSrc)) throw new Error('còn sót import/export trong bản gộp');
