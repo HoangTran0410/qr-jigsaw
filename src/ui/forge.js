@@ -2,7 +2,7 @@ import { $, state, log, resetLog, download } from './state.js';
 import { renderThumbs } from './intake.js';
 import { showPane } from './tabs.js';
 import { makeZip } from './zip.js';
-import { makeQR, applyTransform, TRANSFORM_NAMES } from '../core/index.js';
+import { makeQR, applyTransform, TRANSFORM_NAMES, decodeQR, STOP_MARGIN } from '../core/index.js';
 
 // Xưởng tạo đề: sinh QR, cắt lưới, xoay/lật, xuất file hoặc nạp thẳng vào bàn ghép.
 
@@ -99,10 +99,32 @@ function buildPuzzle() {
     }
   }
 
-  // giấu bớt mảnh
+  // giấu bớt mảnh — chọn sao cho phần mất vẫn nằm trong khả năng sửa lỗi của QR,
+  // vì giấu quá tay là đề vô nghiệm từ lúc sinh: ghép đúng hình cũng không đọc được.
+  // Đòi margin ≥ STOP_MARGIN để bên bàn ghép còn dừng sớm được ở chế độ chịu lỗi.
   const nHide = Math.min(Math.max(0, +$("ghide").value), tiles.length - 1);
-  const hidden = [];
-  for (let k = 0; k < nHide; k++) hidden.push(tiles.splice(rndInt(tiles.length), 1)[0]);
+  const half = (moduleSize / 2) | 0;
+  const stillDecodable = sel => {
+    const mods = qr.mods.slice(), known = new Uint8Array(qr.M * qr.M).fill(1);
+    for (const i of sel) {
+      const tr = tiles[i].truth;
+      const x0 = xs[tr.col - 1], y0 = ys[tr.row - 1], w0 = colW[tr.col - 1], h0 = rowH[tr.row - 1];
+      for (let r = 0; r < qr.M; r++) for (let c = 0; c < qr.M; c++) {
+        const cx = c * moduleSize + half, cy = r * moduleSize + half;
+        if (cx >= x0 && cx < x0 + w0 && cy >= y0 && cy < y0 + h0) { known[r * qr.M + c] = 0; mods[r * qr.M + c] = 0; }
+      }
+    }
+    try { return decodeQR(mods, qr.M, qr.quiet, known).margin >= STOP_MARGIN; }
+    catch (e) { return false; }
+  };
+  let hideSel = [], hiddenSolvable = nHide === 0;
+  for (let attempt = 0; attempt < 40 && nHide > 0 && !hiddenSolvable; attempt++) {
+    const idx = tiles.map((_, i) => i), sel = [];
+    for (let k = 0; k < nHide; k++) sel.push(idx.splice(rndInt(idx.length), 1)[0]);
+    hideSel = sel;
+    hiddenSolvable = stillDecodable(sel);
+  }
+  const hidden = hideSel.sort((a, b) => b - a).map(i => tiles.splice(i, 1)[0]);
 
   const out = tiles.concat(noise);
   if ($("gshuffle").checked)
@@ -110,7 +132,7 @@ function buildPuzzle() {
   out.forEach((t, i) => t.name = `manh-${String(i + 1).padStart(2, "0")}.png`);
 
   const alignedCuts = [...xs.slice(1, -1), ...ys.slice(1, -1)].filter(p => p % moduleSize === 0).length;
-  return { qr, px, W, moduleSize, tiles: out, hidden, noise, colW, rowH, alignedCuts, rows, cols };
+  return { qr, px, W, moduleSize, tiles: out, hidden, noise, colW, rowH, alignedCuts, rows, cols, hiddenSolvable };
 }
 
 export function bitsToCanvas(bits, w, h, scale) {
@@ -141,12 +163,15 @@ function showPuzzle() {
   const q = f.qr;
   $("forgestate").innerHTML = `<span class="tag good">v${q.version} · ${q.ec} · mặt nạ ${q.mask} · ${f.W}×${f.W}px</span>`;
   const lossyNote = (f.hidden.length || f.noise.length)
-    ? ` Đã giấu ${f.hidden.length} mảnh và thêm ${f.noise.length} mảnh nhiễu — bên bàn ghép phải bật “Đề có thể thiếu/thừa mảnh”`
-      + (f.noise.length ? ` và đặt “Tối đa mảnh bỏ qua” ít nhất ${f.noise.length}` : "") + "."
+    ? ` Đã giấu ${f.hidden.length} mảnh và thêm ${f.noise.length} mảnh nhiễu — bên bàn ghép cần bật “Đề có thể thiếu/thừa mảnh”`
+      + (f.noise.length ? ` và đặt “Tối đa mảnh bỏ qua” ít nhất ${f.noise.length}` : "")
+      + "; nút “Nạp vào bàn ghép” sẽ tự đặt giúp."
     : "";
+  const solvableNote = f.hiddenSolvable ? ""
+    : ` <strong>Phần bị giấu vượt khả năng sửa lỗi mức ${f.qr.ec}</strong> — ghép đúng hình cũng không đọc được nội dung; hãy giấu ít mảnh hơn hoặc tăng mức sửa lỗi (Q/H).`;
   $("ghint").innerHTML = (f.alignedCuts === 0
     ? "Mọi đường cắt đều xuyên qua module — bài này giải được chắc chắn."
-    : `<strong>${f.alignedCuts}</strong> đường cắt trùng biên module — bài có thể có nhiều lời giải khác nhau.`) + lossyNote;
+    : `<strong>${f.alignedCuts}</strong> đường cắt trùng biên module — bài có thể có nhiều lời giải khác nhau.`) + lossyNote + solvableNote;
   ["gfeed", "gzip", "gwhole"].forEach(k => $(k).disabled = false);
 }
 
@@ -190,6 +215,12 @@ export function initForge() {
     $("count").textContent = state.tiles.length;
     $("run").disabled = state.tiles.length < 2;
     resetLog(); log(`Đã nhận ${state.tiles.length} mảnh từ xưởng tạo đề.`);
+    if (f.hidden.length || f.noise.length) {
+      $("lossy").checked = true;
+      if (+$("skip").value < f.noise.length) $("skip").value = f.noise.length;
+      log(`Đề thiếu/thừa mảnh nên đã tự bật “Đề có thể thiếu/thừa mảnh”`
+        + (f.noise.length ? ` và đặt “Tối đa mảnh bỏ qua” = ${$("skip").value}` : "") + ".");
+    }
     showPane("solve");
   $("run").scrollIntoView({ behavior: "smooth", block: "center" });
   });
@@ -209,7 +240,7 @@ export function initForge() {
   Ảnh gốc: ${f.W}x${f.W} px, ${f.moduleSize} px mỗi module, viền trắng ${f.qr.quiet} module
   Lưới cắt: ${f.rowH.length} hàng x ${f.colW.length} cột
   Số mảnh trong gói: ${f.tiles.length} (${f.tiles.length - f.noise.length} thật + ${f.noise.length} nhiễu)
-  Số mảnh đã bị giấu: ${f.hidden.length}
+  Số mảnh đã bị giấu: ${f.hidden.length}${f.hiddenSolvable ? "" : " (vượt khả năng sửa lỗi — đề này không đọc được nội dung)"}
   Chiều rộng các cột: ${f.colW.join(", ")}
   Chiều cao các hàng: ${f.rowH.join(", ")}
   Số đường cắt trùng biên module: ${f.alignedCuts}
