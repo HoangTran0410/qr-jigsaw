@@ -32,7 +32,7 @@ self.onmessage = e => {
       log: m => self.postMessage({ type: "log", msg: m }),
       onStage: s => self.postMessage({ type: "stage", s })
     }));
-    for (const r of res.results) delete r.px;
+    for (const r of res.results) { delete r.px; delete r.pxKnown; }
     self.postMessage({ type: "done", res: res });
   } catch (err) {
     self.postMessage({ type: "error", msg: err.message });
