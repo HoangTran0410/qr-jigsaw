@@ -109,5 +109,24 @@ function run(tileSet, opts) {
   check(!dup, 'mảnh trắng: không được có hai ứng viên cùng vị trí từ hai biến đổi tương đương');
 }
 
+// 8. onTrace nhận đủ sự kiện, độc lập với trần traceCap của bản ghi bàn ghép
+{
+  const seen = [], trace = [];
+  run(tiles, { trace, traceCap: 5, onTrace: e => seen.push(e) });
+  check(trace.length === 5, `onTrace: bản ghi trace vẫn bị trần cũ chặn (thực tế ${trace.length})`);
+  check(seen.length > 5, `onTrace: phải nhận nhiều hơn trần (thực tế ${seen.length})`);
+  check(seen.some(e => e.k === 'sol'), 'onTrace: phải thấy sự kiện lời giải');
+  check(seen.some(e => e.k === 'put' && typeof e.d === 'number'), 'onTrace: sự kiện put phải mang độ sâu d');
+}
+
+// 9. solve() phát sự kiện geo mở đầu mỗi phương án cỡ ảnh
+{
+  const seen = [];
+  L.solve(tiles, { onTrace: e => seen.push(e) });
+  check(seen.length > 0 && seen[0].k === 'geo', 'geo: sự kiện đầu tiên phải là geo');
+  const g = seen[0] || {};
+  check(g.version >= 1 && g.W > 0 && g.quiet >= 0, `geo: phải mang version/quiet/W (thực tế ${JSON.stringify(g)})`);
+}
+
 console.log(`Tìm kiếm bỏ mảnh: ${pass} đạt, ${fail} hỏng`);
 process.exit(fail ? 1 : 0);
