@@ -102,29 +102,61 @@ function detectModuleSize(tiles) {
 }
 
 /* ---------- step 2: geometry ---------- */
-function detectGeometry(tiles, moduleSize, preferQuiet) {
-  let area = 0;
-  for (const t of tiles) area += t.w * t.h;
-  const W = Math.round(Math.sqrt(area));
-  if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
-  if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
-  const total = W / moduleSize;
+function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
+  const { lossy = false, minCoverage = 0.5, maxCandidates = 24, version = 0, maxSkip = 0 } = opts;
+  let area = 0, maxDim = 0;
+  for (const t of tiles) { area += t.w * t.h; if (t.w > maxDim) maxDim = t.w; if (t.h > maxDim) maxDim = t.h; }
+  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
+
+  if (!lossy) {
+    const W = Math.round(Math.sqrt(area));
+    if (W * W !== area) throw new Error(`Tổng diện tích ${area} px không tạo được ảnh vuông. Các mảnh có thể bị thiếu, thừa hoặc đã bị thay đổi kích thước.`);
+    if (W % moduleSize !== 0) throw new Error(`Cạnh ảnh ${W} px không chia hết cho cỡ module ${moduleSize} px.`);
+    const total = W / moduleSize;
+    const options = [];
+    for (let q = 0; q <= 8; q++) {
+      const size = total - 2 * q;
+      if (size >= 21 && (size - 17) % 4 === 0) {
+        const v = (size - 17) / 4;
+        if (v >= 1 && v <= 40 && (version === 0 || v === version))
+          options.push({ version: v, quiet: q, size, W, total, coverage: 1 });
+      }
+    }
+    if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
+    options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
+    return { W, total, options };
+  }
+
+  // nới lỏng: không suy ngược cạnh ảnh từ diện tích nữa, mà liệt kê rồi thử dần
+  // các mảnh sẽ bị bỏ qua không cần nhét vừa ảnh, nên nới trần diện tích
+  // đúng bằng tổng diện tích của maxSkip mảnh lớn nhất
+  const areasDesc = tiles.map(t => t.w * t.h).sort((a, b) => b - a);
+  let skipSlack = 0;
+  for (let i = 0; i < Math.min(maxSkip, areasDesc.length); i++) skipSlack += areasDesc[i];
   const options = [];
-  for (let q = 0; q <= 8; q++) {
-    const size = total - 2 * q;
-    if (size >= 21 && (size - 17) % 4 === 0) {
-      const v = (size - 17) / 4;
-      if (v >= 1 && v <= 40) options.push({ version: v, quiet: q, size });
+  for (let v = 1; v <= 40; v++) {
+    if (version > 0 && v !== version) continue;
+    const size = v * 4 + 17;
+    for (let q = 0; q <= 8; q++) {
+      const total = size + 2 * q, W = total * moduleSize;
+      if (W < maxDim) continue;                    // có mảnh không nhét vừa
+      if (area - skipSlack > W * W) continue;       // trừ phần mảnh thừa được phép bỏ, phần còn lại phải nhét vừa
+      if (area < minCoverage * W * W) continue;    // thiếu quá nhiều thì có ghép cũng vô nghĩa
+      options.push({ version: v, quiet: q, size, W, total,
+                     coverage: area / (W * W), fit: Math.abs(W * W - area) });
     }
   }
-  if (!options.length) throw new Error(`Không có phiên bản QR nào khớp với ${total} module mỗi cạnh.`);
-  const pref = (typeof preferQuiet === "number" && preferQuiet >= 0) ? preferQuiet : 4;
-  options.sort((a, b) => Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref));
-  return { W, total, options };
+  if (!options.length)
+    throw new Error(`Không có cỡ ảnh QR nào chứa vừa ${area} px mảnh với cỡ module ${moduleSize} px.`);
+  // khít nhất trước — dùng khoảng cách hai chiều để mảnh thừa không đẩy cỡ ảnh nhỏ lên đầu
+  options.sort((a, b) => (a.fit - b.fit) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
+  if (options.length > maxCandidates) options.length = maxCandidates;
+  return { W: options[0].W, total: options[0].total, options };
 }
 
 /* ---------- step 4: candidate offsets ---------- */
-function candidateOffsets(tiles, W) {
+function candidateOffsets(tiles, W, opts = {}) {
+  const { lossy = false } = opts;
   const dims = [...new Set(tiles.flatMap(t => [t.w, t.h]))];
   const N = tiles.length, minDim = Math.min(...dims);
   const maxParts = Math.min(N, Math.floor(W / minDim));
@@ -136,14 +168,20 @@ function candidateOffsets(tiles, W) {
     for (let o = 0; o <= W; o++) if (prev[o]) for (const d of dims) if (o + d <= W) cur[o + d] = 1;
     reach.push(cur);
   }
-  // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
   const ok = new Uint8Array(W + 1);
-  for (let C = 1; C <= Math.min(N, maxParts); C++) {
-    if (N % C !== 0) continue;
-    for (let k = 0; k <= C; k++) {
-      const a = reach[k], b = reach[C - k];
-      if (!a || !b) continue;
-      for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+  if (lossy) {
+    // thiếu hoặc thừa mảnh thì lưới không còn là tích số: chỉ đòi vị trí phải tới được
+    for (let k = 0; k <= maxParts; k++) for (let o = 0; o <= W; o++) if (reach[k][o]) ok[o] = 1;
+    ok[0] = 1;
+  } else {
+    // số cột phải là ước của số mảnh, và cả hai phía của đường cắt đều phải chia đủ đoạn
+    for (let C = 1; C <= Math.min(N, maxParts); C++) {
+      if (N % C !== 0) continue;
+      for (let k = 0; k <= C; k++) {
+        const a = reach[k], b = reach[C - k];
+        if (!a || !b) continue;
+        for (let o = 0; o <= W; o++) if (a[o] && b[W - o]) ok[o] = 1;
+      }
     }
   }
   const offs = [];
@@ -239,27 +277,66 @@ function formatCodeword(data5) {
   for (let i = 14; i >= 10; i--) if ((d >>> i) & 1) d ^= 0x537 << (i - 10);
   return (((data5 << 10) | (d & 0x3FF)) ^ 0x5412) & 0x7FFF;
 }
-function readFormat(mods, M, quiet, n) {
+const popcount15 = v => { let c = 0; while (v) { c += v & 1; v >>>= 1; } return c; };
+
+function readFormat(mods, M, quiet, n, known = null) {
   const at = (r, c) => mods[(r + quiet) * M + (c + quiet)];
-  let a = 0, b = 0;
-  const put = (val, i, bit) => val | (bit << i);
+  const kn = (r, c) => known ? known[(r + quiet) * M + (c + quiet)] : 1;
   const seqA = [];
   for (let i = 0; i <= 5; i++) seqA.push([8, i]);
   seqA.push([8, 7], [8, 8], [7, 8]);
   for (let i = 5; i >= 0; i--) seqA.push([i, 8]);
-  seqA.forEach((p, k) => { a = put(a, 14 - k, at(p[0], p[1])); });
-  for (let i = 0; i <= 6; i++) b = put(b, 14 - i, at(n - 1 - i, 8));
-  for (let k = 0; k <= 7; k++) b = put(b, 7 - k, at(8, n - 8 + k));
-  const table = new Map();
-  for (let d5 = 0; d5 < 32; d5++) table.set(formatCodeword(d5), d5);
+  const seqB = [];
+  for (let i = 0; i <= 6; i++) seqB.push([n - 1 - i, 8]);
+  for (let k = 0; k <= 7; k++) seqB.push([8, n - 8 + k]);
+  // đọc mỗi bản sao thành giá trị 15 bit kèm mặt nạ các bit đã biết
+  const readCopy = seq => {
+    let val = 0, msk = 0;
+    seq.forEach((p, k) => {
+      const bit = 14 - k;
+      if (kn(p[0], p[1])) { msk |= 1 << bit; val |= at(p[0], p[1]) << bit; }
+    });
+    return { val, msk };
+  };
+  const A = readCopy(seqA), B = readCopy(seqB);
+  const knownBits = popcount15(A.msk) + popcount15(B.msk);
   const EC = { 1: "L", 0: "M", 3: "Q", 2: "H" };
-  const d5 = table.has(a) ? table.get(a) : (table.has(b) ? table.get(b) : null);
-  const strict = table.has(a) && table.has(b) && a === b;
+
+  // biết đủ cả 30 ô: giữ nguyên đường cũ từng chữ một
+  if (A.msk === 0x7FFF && B.msk === 0x7FFF) {
+    const table = new Map();
+    for (let d5 = 0; d5 < 32; d5++) table.set(formatCodeword(d5), d5);
+    const a = A.val, b = B.val;
+    const d5 = table.has(a) ? table.get(a) : (table.has(b) ? table.get(b) : null);
+    const strict = table.has(a) && table.has(b) && a === b;
+    const valid = table.has(a) || table.has(b);
+    return {
+      strict, valid, score: (strict ? 2 : 0) + (valid ? 1 : 0),
+      matchA: table.has(a), matchB: table.has(b), equal: a === b,
+      ec: d5 === null ? null : EC[(d5 >> 3) & 3],
+      mask: d5 === null ? null : (d5 & 7),
+      knownBits: 30, fmtDist: valid ? 0 : 15
+    };
+  }
+
+  // thiếu ô: chấm cả 32 giá trị hợp lệ, chỉ tính trên bit đã biết
+  let best = null, bestDist = Infinity, ties = 0;
+  for (let d5 = 0; d5 < 32; d5++) {
+    const cw = formatCodeword(d5);
+    const dist = popcount15((cw ^ A.val) & A.msk) + popcount15((cw ^ B.val) & B.msk);
+    if (dist < bestDist) { bestDist = dist; best = d5; ties = 1; }
+    else if (dist === bestDist) ties++;
+  }
+  // còn quá ít bit thì nhiều giá trị hợp lệ cùng khớp; đoán bừa một cái sẽ cho mặt nạ
+  // sai và làm hỏng toàn bộ dữ liệu, nên thà báo không đọc được
+  const ambiguous = ties > 1;
+  const usable = knownBits > 0 && bestDist === 0 && !ambiguous;
   return {
-    strict, valid: table.has(a) || table.has(b), score: (strict ? 2 : 0) + ((table.has(a) || table.has(b)) ? 1 : 0),
-    matchA: table.has(a), matchB: table.has(b), equal: a === b,
-    ec: d5 === null ? null : EC[(d5 >> 3) & 3],
-    mask: d5 === null ? null : (d5 & 7)
+    strict: false, valid: usable, score: usable ? 1 : 0,
+    matchA: false, matchB: false, equal: false,
+    ec: usable ? EC[(best >> 3) & 3] : null,
+    mask: usable ? (best & 7) : null,
+    knownBits, fmtDist: knownBits === 0 ? 15 : bestDist, ambiguous
   };
 }
 
@@ -509,10 +586,10 @@ function rsSyndromes(msg, nsym) {
   for (let i = 0; i < nsym; i++) s.push(polyEval(msg, gfPow(2, i)));
   return s;
 }
-function rsErrorLocator(synd, nsym) {
+function rsErrorLocator(synd, nsym, eraseCount = 0) {
   let errLoc = [1], oldLoc = [1];
-  const shift = synd.length - nsym;
-  for (let i = 0; i < nsym; i++) {
+  const shift = synd.length > nsym ? synd.length - nsym : 0;
+  for (let i = 0; i < nsym - eraseCount; i++) {
     const K = i + shift;
     let delta = synd[K];
     for (let j = 1; j < errLoc.length; j++) delta ^= gfMul(errLoc[errLoc.length - 1 - j], synd[K - j]);
@@ -556,17 +633,40 @@ function rsCorrect(msgIn, synd, errPos) {
   }
   return polyAdd(msg, E);
 }
-function rsDecodeBlock(block, nsym) {
-  const synd = rsSyndromes(block, nsym);
-  if (synd.every(v => v === 0)) return { data: Array.from(block), errors: 0 };
-  const errLoc = rsErrorLocator(synd, nsym);
-  if (errLoc.length - 1 > nsym / 2) return null;
-  const pos = rsErrorPositions(errLoc.slice().reverse(), block.length);
-  if (!pos) return null;
-  const fixed = rsCorrect(block, synd, pos);
+/** syndrome đã khử phần do các ô bị xoá gây ra, để Berlekamp–Massey chỉ còn phải tìm lỗi thật */
+function rsForneySyndromes(synd, erasePos, nmess) {
+  const fsynd = synd.slice(1);
+  for (const p of erasePos) {
+    const x = gfPow(2, nmess - 1 - p);
+    for (let j = 0; j < fsynd.length - 1; j++) fsynd[j] = gfMul(fsynd[j], x) ^ fsynd[j + 1];
+  }
+  return fsynd;
+}
+function rsDecodeBlock(block, nsym, erasePos = []) {
+  if (erasePos.length > nsym) return null;
+  const work = Array.from(block);
+  for (const p of erasePos) work[p] = 0;      // giá trị không quan trọng, vị trí mới quan trọng
+  const synd = rsSyndromes(work, nsym);
+  if (synd.every(v => v === 0)) return { data: work, errors: 0, erasures: 0 };
+
+  let pos = erasePos.slice();
+  if (erasePos.length < nsym) {
+    const fsynd = rsForneySyndromes(synd, erasePos, work.length);
+    const errLoc = rsErrorLocator(fsynd, nsym, erasePos.length);
+    const nerr = errLoc.length - 1;
+    if (2 * nerr + erasePos.length > nsym) return null;
+    if (nerr > 0) {
+      const ep = rsErrorPositions(errLoc.slice().reverse(), work.length);
+      if (!ep) return null;
+      pos = pos.concat(ep);
+    }
+  }
+  if (!pos.length) return null;
+  if (new Set(pos).size !== pos.length) return null;   // lỗi trùng vị trí xoá thì đa thức định vị hỏng
+  const fixed = rsCorrect(work, synd, pos);
   if (!fixed) return null;
   if (!rsSyndromes(fixed, nsym).every(v => v === 0)) return null;
-  return { data: fixed, errors: pos.length };
+  return { data: fixed, errors: pos.length - erasePos.length, erasures: erasePos.length };
 }
 
 /* ---------- đọc bit stream ---------- */
@@ -626,7 +726,7 @@ function readSegments(bytes, version) {
 }
 
 /* ---------- giải mã một ma trận ---------- */
-function decodeQR(mods, M, quiet) {
+function decodeQR(mods, M, quiet, known = null) {
   const n = M - 2 * quiet;
   if ((n - 17) % 4 !== 0) throw new Error("kích thước không hợp lệ");
   const version = (n - 17) / 4;
@@ -635,7 +735,11 @@ function decodeQR(mods, M, quiet) {
   const g = new Uint8Array(n * n);
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) g[r * n + c] = mods[(r + quiet) * M + (c + quiet)];
 
-  const fmt = readFormat(mods, M, quiet, n);
+  const gKnown = new Uint8Array(n * n);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
+    gKnown[r * n + c] = known ? known[(r + quiet) * M + (c + quiet)] : 1;
+
+  const fmt = readFormat(mods, M, quiet, n, known);
   if (fmt.ec === null) throw new Error("không đọc được format info");
   const mask = fmt.mask, ec = fmt.ec;
 
@@ -653,42 +757,59 @@ function decodeQR(mods, M, quiet) {
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++)
     if (!reserved[r * n + c] && MASK_FN[mask](r, c)) g[r * n + c] ^= 1;
 
-  const bits = [];
+  const bits = [], bitKnown = [];
   for (let right = n - 1; right >= 1; right -= 2) {
     if (right === 6) right = 5;
     for (let vert = 0; vert < n; vert++) for (let k = 0; k < 2; k++) {
       const c = right - k, up = ((right + 1) & 2) === 0, r = up ? n - 1 - vert : vert;
       if (reserved[r * n + c]) continue;
       bits.push(g[r * n + c]);
+      bitKnown.push(gKnown[r * n + c]);
     }
   }
-  const stream = [];
-  for (let i = 0; i + 7 < bits.length; i += 8) { let v = 0; for (let k = 0; k < 8; k++) v = (v << 1) | bits[i + k]; stream.push(v); }
+  const stream = [], streamKnown = [];
+  for (let i = 0; i + 7 < bits.length; i += 8) {
+    let v = 0, k = 1;
+    for (let b = 0; b < 8; b++) { v = (v << 1) | bits[i + b]; if (!bitKnown[i + b]) k = 0; }
+    stream.push(v); streamKnown.push(k);
+  }
 
   const p = rsFor(ec, version);
   const lens = [];
   for (let i = 0; i < p.b1; i++) lens.push(p.d1);
   for (let i = 0; i < p.b2; i++) lens.push(p.d2);
   const dataBlocks = lens.map(l => new Array(l));
+  const dataKnown = lens.map(l => new Array(l));
   let pos = 0;
   const maxD = Math.max(p.d1, p.d2 || 0);
   for (let i = 0; i < maxD; i++) for (let b = 0; b < lens.length; b++)
-    if (i < lens[b]) dataBlocks[b][i] = stream[pos++];
+    if (i < lens[b]) { dataBlocks[b][i] = stream[pos]; dataKnown[b][i] = streamKnown[pos]; pos++; }
   const ecBlocks = lens.map(() => new Array(p.ecPerBlock));
-  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) ecBlocks[b][i] = stream[pos++];
+  const ecKnown = lens.map(() => new Array(p.ecPerBlock));
+  for (let i = 0; i < p.ecPerBlock; i++) for (let b = 0; b < lens.length; b++) {
+    ecBlocks[b][i] = stream[pos]; ecKnown[b][i] = streamKnown[pos]; pos++;
+  }
 
-  let errors = 0;
+  let errors = 0, erasures = 0, margin = Infinity;
+  const blocks = [];
   const dataOut = [];
   for (let b = 0; b < lens.length; b++) {
     const full = dataBlocks[b].concat(ecBlocks[b]);
+    const fullK = dataKnown[b].concat(ecKnown[b]);
     if (full.some(v => v === undefined)) throw new Error("thiếu dữ liệu");
-    const r = rsDecodeBlock(full, p.ecPerBlock);
+    const erasePos = [];
+    for (let i = 0; i < fullK.length; i++) if (!fullK[i]) erasePos.push(i);
+    const r = rsDecodeBlock(full, p.ecPerBlock, erasePos);
     if (!r) throw new Error(`khối ${b + 1} vượt khả năng sửa lỗi`);
     errors += r.errors;
+    erasures += r.erasures;
+    const m = p.ecPerBlock - 2 * r.errors - r.erasures;
+    if (m < margin) margin = m;
+    blocks.push({ nsym: p.ecPerBlock, errors: r.errors, erasures: r.erasures });
     dataOut.push(...r.data.slice(0, lens[b]));
   }
   const text = readSegments(Uint8Array.from(dataOut), version);
-  return { text, errors, version, ec, mask };
+  return { text, errors, erasures, margin, blocks, version, ec, mask, formatKnownBits: fmt.knownBits };
 }
 
 /* ===== src/core/solver.js ===== */
@@ -696,6 +817,11 @@ function decodeQR(mods, M, quiet) {
 
 
 // Ghép mảnh: lọc ứng viên bằng khuôn QR + pha lưới, rồi tìm kiếm quay lui.
+
+// Số ký hiệu dư tối thiểu còn lại thì mới dám dừng sớm ở chế độ chịu lỗi.
+// Mỗi ký hiệu dư cho khoảng 2⁻⁸ khả năng phát hiện một bản ghép sai; 4 ký hiệu
+// đưa rủi ro xuống ~2⁻³² , đủ an toàn cả khi duyệt hàng trăm nghìn tổ hợp.
+const STOP_MARGIN = 4;
 
 /* ---------- step 5: per-tile placement candidates ---------- */
 function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance = 0 } = {}) {
@@ -751,13 +877,19 @@ function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance 
 /* ---------- step 6: exact cover + module-uniformity search ---------- */
 function search(cands, W, moduleSize, opts = {}) {
   const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
-          onSolution = null, onStage = null } = opts;
+          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0 } = opts;
   const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
   const modsPerSide = W / moduleSize;
   const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
   const placed = new Array(cands.length).fill(null);
   const rects = [];
   const solutions = [];
+  // giá trị canh cho ô "đã quyết định bỏ mảnh này"; để trong hàm để không đụng phạm vi gộp chung
+  const SKIP = { skip: true };
+  const tileArea = cands.map(c => c.tile.w * c.tile.h);
+  const totalArea = tileArea.reduce((a, b) => a + b, 0);
+  const needArea = minCoverage * W * W;
+  let skipsUsed = 0, skippedArea = 0;
   let nodes = 0, exhausted = true, stop = false, backtracks = 0, timedOut = false;
 
   const rec = ev => { if (trace && trace.length < traceCap) trace.push(ev); };
@@ -785,8 +917,15 @@ function search(cands, W, moduleSize, opts = {}) {
       if (Date.now() > deadline) { exhausted = false; timedOut = true; stop = true; return; }
       if (onStage) onStage({ phase: "search", nodes, found: solutions.length });
     }
+    // bỏ thêm mảnh nữa thì phần phủ được không còn đủ để giải mã
+    if (totalArea - skippedArea < needArea) return;
     if (depth === cands.length) {
-      const sol = placed.map((c, i) => ({ name: cands[i].tile.name, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h }));
+      const sol = [];
+      for (let i = 0; i < cands.length; i++) {
+        const c = placed[i];
+        if (c === SKIP) continue;
+        sol.push({ name: cands[i].tile.name, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h });
+      }
       solutions.push(sol);
       rec({ k: "sol", n: solutions.length });
       if (onSolution && onSolution(sol) === "stop") stop = true;
@@ -806,7 +945,12 @@ function search(cands, W, moduleSize, opts = {}) {
       best = free.length; pick = i; bestList = free;
       if (best === 0) break;
     }
-    if (pick < 0 || best === 0) { if (pick >= 0) rec({ k: "dead", i: pick, d: depth }); return; }
+    if (pick < 0) return;
+    if (best === 0) {
+      rec({ k: "dead", i: pick, d: depth });
+      if (skipsUsed >= maxSkip) return;
+      bestList = [];        // không đặt được ở đâu cả, chỉ còn nước bỏ qua
+    }
     for (const c of bestList) {
       const undo = commit(c);
       if (!undo) { rec({ k: "clash", i: pick, t: c.t, x: c.x, y: c.y, d: depth }); continue; }
@@ -819,6 +963,12 @@ function search(cands, W, moduleSize, opts = {}) {
       backtracks++;
       rec({ k: "back", i: pick, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
     }
+    if (skipsUsed < maxSkip && !stop && solutions.length < maxSolutions) {
+      skipsUsed++; skippedArea += tileArea[pick]; placed[pick] = SKIP;
+      rec({ k: "skip", i: pick, d: depth });
+      recurse(depth + 1);
+      placed[pick] = null; skippedArea -= tileArea[pick]; skipsUsed--;
+    }
   }
   recurse(0);
   return { solutions, nodes, exhausted, backtracks, timedOut };
@@ -827,6 +977,7 @@ function search(cands, W, moduleSize, opts = {}) {
 /* ---------- step 7: assemble to module matrix ---------- */
 function assemble(solution, cands, W, moduleSize) {
   const px = new Uint8Array(W * W);
+  const pxKnown = new Uint8Array(W * W);     // ô nào thật sự được một mảnh phủ lên
   const byName = new Map();
   for (const c of cands) byName.set(c.tile.name, c.tile);
   for (const p of solution) {
@@ -834,15 +985,19 @@ function assemble(solution, cands, W, moduleSize) {
     const v = applyTransform(src.bits, src.w, src.h, p.t);
     for (let ty = 0; ty < v.h; ty++) {
       const g = (p.y + ty) * W + p.x, tRow = ty * v.w;
-      for (let tx = 0; tx < v.w; tx++) px[g + tx] = v.bits[tRow + tx];
+      for (let tx = 0; tx < v.w; tx++) { px[g + tx] = v.bits[tRow + tx]; pxKnown[g + tx] = 1; }
     }
   }
   const M = W / moduleSize;
   const mods = new Uint8Array(M * M);
+  const known = new Uint8Array(M * M);
   const half = (moduleSize / 2) | 0;
-  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++)
-    mods[r * M + c] = px[(r * moduleSize + half) * W + c * moduleSize + half];
-  return { px, mods, M };
+  for (let r = 0; r < M; r++) for (let c = 0; c < M; c++) {
+    const i = (r * moduleSize + half) * W + c * moduleSize + half;
+    mods[r * M + c] = px[i];
+    known[r * M + c] = pxKnown[i];
+  }
+  return { px, pxKnown, mods, known, M };
 }
 
 /* ---------- orchestration ---------- */
@@ -850,56 +1005,113 @@ function solve(tiles, opts = {}) {
   const log = opts.log || (() => { });
   const moduleSize = opts.moduleSize || detectModuleSize(tiles);
   log(`Cỡ module: ${moduleSize} px`);
-  const geo = detectGeometry(tiles, moduleSize, opts.preferQuiet);
-  log(`Ảnh gốc: ${geo.W}×${geo.W} px = ${geo.total} module mỗi cạnh`);
-  if (opts.onStage) opts.onStage({ phase: "geometry", W: geo.W, moduleSize, total: geo.total });
+  const wantLossy = !!opts.lossy;
+  const minCoverage = typeof opts.minCoverage === "number" ? opts.minCoverage : 0.5;
+  const version = opts.version > 0 ? opts.version : 0;
 
-  const seamNote = [];
-  const tried = [];
-  for (const opt of geo.options) {
-    log(`Thử QR version ${opt.version} (${opt.size} module) + viền trắng ${opt.quiet} module`);
-    const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
-    const offsets = candidateOffsets(tiles, geo.W);
-    if (!seamNote.length) {
-      const aligned = offsets.filter(o => o > 0 && o % moduleSize === 0).length;
-      seamNote.push(aligned);
-    }
-    log(`  ${offsets.length} vị trí cắt khả dĩ, khuôn cố định phủ ${(tpl.knownRatio * 100).toFixed(1)}% ảnh`);
-    const cands = findCandidates(tiles, tpl, geo.W, offsets, opts);
-    const counts = cands.map(c => c.list.length);
-    const candCounts = counts.slice();
-    log(`  Ứng viên mỗi mảnh: ${counts.join(", ")}`);
-    if (counts.some(c => c === 0)) { tried.push({ opt, reason: "có mảnh không khớp khuôn" }); continue; }
-    const seenKeys = new Set(); const built = [];
-    const trace = opts.trace ? [] : null;
-    const onSolution = sol => {
-      const a = assemble(sol, cands, geo.W, moduleSize);
-      const key = a.mods.join("");
-      if (seenKeys.has(key)) return;
-      seenKeys.add(key);
-      const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size) };
-      try { const d = decodeQR(a.mods, a.M, opt.quiet); item.decoded = d.text; item.errors = d.errors; }
-      catch (e) { item.decoded = null; item.errors = Infinity; }
-      built.push(item);
-      if (item.errors === 0) return "stop";
-    };
-    const res = search(cands, geo.W, moduleSize,
-      Object.assign({}, opts, { trace, onSolution, onStage: opts.onStage }));
-    log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
+  const attempt = lossy => {
+    const geo = detectGeometry(tiles, moduleSize, opts.preferQuiet, { lossy, minCoverage, version, maxSkip: opts.maxSkip || 0 });
+    log(lossy
+      ? `Chế độ chịu lỗi: thử ${geo.options.length} cỡ ảnh khả dĩ`
+      : `Ảnh gốc: ${geo.W}×${geo.W} px = ${geo.total} module mỗi cạnh`);
+    if (lossy) log("  Nâng trần số lời giải xét — không gian ứng viên khi nới lỏng lớn hơn nhiều, cần duyệt sâu hơn mới chắc chắn tìm ra đáp án đúng.");
+    if (opts.onStage) opts.onStage({ phase: "geometry", W: geo.W, moduleSize, total: geo.total });
+
+    // ở chế độ chịu lỗi có thể phải thử nhiều phương án hình học, nên hạn giờ là
+    // ngân sách chung cho cả lượt chứ không phải cho từng phương án
+    const budgetMs = opts.timeoutMs > 0 ? opts.timeoutMs : 0;
+    const deadline = budgetMs ? Date.now() + budgetMs : 0;
+
+    const seamNote = [];
+    const tried = [];
+    let fallback = null;   // phương án ghép kín được nhưng chưa giải mã được, giữ lại phòng khi không còn gì hơn
+    for (const opt of geo.options) {
+      if (lossy && deadline && Date.now() >= deadline) {
+        log("Hết hạn giờ chung, dừng thử thêm phương án hình học.", "err");
+        break;
+      }
+      log(`Thử QR version ${opt.version} (${opt.size} module) + viền trắng ${opt.quiet} module`
+        + (lossy ? ` — các mảnh phủ ${(opt.coverage * 100).toFixed(1)}% ảnh ${opt.W}×${opt.W} px` : ""));
+      if (lossy && opts.onStage) opts.onStage({ phase: "geometry", W: opt.W, moduleSize, total: opt.total });
+      const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
+      const offsets = candidateOffsets(tiles, opt.W, { lossy });
+      if (!seamNote.length) seamNote.push(offsets.filter(o => o > 0 && o % moduleSize === 0).length);
+      log(`  ${offsets.length} vị trí cắt khả dĩ, khuôn cố định phủ ${(tpl.knownRatio * 100).toFixed(1)}% ảnh`);
+      const cands = findCandidates(tiles, tpl, opt.W, offsets, opts);
+      const counts = cands.map(c => c.list.length);
+      const candCounts = counts.slice();
+      log(`  Ứng viên mỗi mảnh: ${counts.join(", ")}`);
+      // ở chế độ chặt, một mảnh không khớp khuôn là hỏng cả phương án;
+      // ở chế độ chịu lỗi, mảnh đó có thể là mảnh nhiễu nên chỉ hỏng khi không đủ hạn mức bỏ qua
+      const zero = counts.filter(c => c === 0).length;
+      if (zero > (lossy ? (opts.maxSkip || 0) : 0)) { tried.push({ opt, reason: "có mảnh không khớp khuôn" }); continue; }
+      const seenKeys = new Set(); const built = [];
+      const trace = opts.trace ? [] : null;
+      const onSolution = sol => {
+        const a = assemble(sol, cands, opt.W, moduleSize);
+        const key = a.mods.join("");
+        if (seenKeys.has(key)) return;
+        seenKeys.add(key);
+        const item = { solution: sol, ...a, format: readFormat(a.mods, a.M, opt.quiet, opt.size, a.known) };
+        try {
+          const d = decodeQR(a.mods, a.M, opt.quiet, a.known);
+          item.decoded = d.text; item.errors = d.errors;
+          item.erasures = d.erasures; item.margin = d.margin; item.blocks = d.blocks;
+        } catch (e) {
+          item.decoded = null; item.errors = Infinity; item.erasures = Infinity; item.margin = -Infinity; item.blocks = [];
+        }
+        built.push(item);
+        if (item.errors === 0 && item.erasures === 0) return "stop";
+        // ở chế độ chịu lỗi thì gần như luôn có ô phải đoán, nên tiêu chí trên không bao giờ
+        // kích hoạt. Cần còn ít nhất STOP_MARGIN ký hiệu dư chưa dùng mới dám dừng sớm —
+        // ít hơn thì khả năng một bản ghép SAI vẫn trùng khớp ngẫu nhiên không đủ nhỏ.
+        if (lossy && item.errors === 0 && item.margin >= STOP_MARGIN) return "stop";
+      };
+      const res = search(cands, opt.W, moduleSize, Object.assign({}, opts, {
+        trace, onSolution, onStage: opts.onStage,
+        maxSkip: lossy ? (opts.maxSkip || 0) : 0,
+        minCoverage: lossy ? minCoverage : 0,
+        // không gian nới lỏng lớn hơn hẳn nên cần trần cao hơn, nhưng vẫn theo tỉ lệ
+        // với con số người dùng đặt chứ không ghi đè nó
+        maxSolutions: lossy ? Math.max(1, opts.maxSolutions || 2000) * 100 : opts.maxSolutions,
+        timeoutMs: lossy && deadline ? Math.max(1000, deadline - Date.now()) : opts.timeoutMs
+      }));
+      log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
         + (res.timedOut ? " (hết thời gian cho phép)" : ""));
-    if (!built.length) { tried.push({ opt, reason: "không ghép kín được" }); continue; }
-    built.sort((x, y) => (x.errors - y.errors) || (y.format.score - x.format.score));
-    const clean = built.filter(b => b.errors === 0).length;
-    const readable = built.filter(b => b.decoded !== null).length;
-    log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} không cần sửa lỗi`);
-    const usable = built.filter(b => b.decoded !== null);
-    if (usable.length) { built.length = 0; built.push(...usable); }
-    return { moduleSize, W: geo.W, alignedOffsets: seamNote[0], version: opt.version, quiet: opt.quiet,
-             size: opt.size, results: built, nodes: res.nodes, backtracks: res.backtracks,
-             exhausted: res.exhausted, timedOut: res.timedOut, trace, candCounts };
+      if (!built.length) { tried.push({ opt, reason: "không ghép kín được" }); continue; }
+      built.sort((x, y) => (x.errors - y.errors) || (y.margin - x.margin)
+                        || (y.format.score - x.format.score) || (x.format.fmtDist - y.format.fmtDist));
+      const clean = built.filter(b => b.errors === 0 && b.erasures === 0).length;
+      const readable = built.filter(b => b.decoded !== null).length;
+      log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} chắc chắn đúng`);
+      const usable = built.filter(b => b.decoded !== null);
+      if (usable.length) { built.length = 0; built.push(...usable); }
+      const result = { moduleSize, W: opt.W, alignedOffsets: seamNote[0], version: opt.version, quiet: opt.quiet,
+               size: opt.size, results: built, nodes: res.nodes, backtracks: res.backtracks,
+               exhausted: res.exhausted, timedOut: res.timedOut, trace, candCounts, lossy };
+      if (lossy && !usable.length) {
+        // ghép kín được nhưng không đọc ra chữ nào — nhớ lại rồi thử tiếp phương án khác
+        if (!fallback) fallback = result;
+        tried.push({ opt, reason: "ghép được nhưng không giải mã được" });
+        continue;
+      }
+      return result;
+    }
+    // không phương án nào giải mã được; trả về cái ghép kín được đầu tiên còn hơn không
+    if (fallback) return fallback;
+    throw new Error("Không ghép được. " + tried.map(t => `v${t.opt.version}/q${t.opt.quiet}: ${t.reason}`).join("; "));
+  };
+
+  // đường chặt trước — nhanh và cho lời giải chắc chắn; chỉ khi nó gãy mới nới lỏng
+  try {
+    return attempt(false);
+  } catch (e) {
+    if (!wantLossy) throw e;
+    log(`Đường chặt không ra: ${e.message}`, "err");
+    log("Chuyển sang chế độ chịu lỗi — chấp nhận thiếu mảnh, thừa mảnh và vùng trống.");
+    return attempt(true);
   }
-  throw new Error("Không ghép được. " + tried.map(t => `v${t.opt.version}/q${t.opt.quiet}: ${t.reason}`).join("; "));
 }
 
 
-module.exports = { solve, makeQR, decodeQR, applyTransform, buildTemplate, readFormat, formatCodeword, TRANSFORM_NAMES };
+module.exports = { solve, makeQR, decodeQR, rsDecodeBlock, applyTransform, buildTemplate, readFormat, formatCodeword, TRANSFORM_NAMES, detectGeometry, candidateOffsets, findCandidates, search, assemble };
