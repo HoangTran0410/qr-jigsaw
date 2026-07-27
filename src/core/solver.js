@@ -4,6 +4,11 @@ import { decodeQR } from './decoder.js';
 
 // Ghép mảnh: lọc ứng viên bằng khuôn QR + pha lưới, rồi tìm kiếm quay lui.
 
+// Số ký hiệu dư tối thiểu còn lại thì mới dám dừng sớm ở chế độ chịu lỗi.
+// Mỗi ký hiệu dư cho khoảng 2⁻⁸ khả năng phát hiện một bản ghép sai; 4 ký hiệu
+// đưa rủi ro xuống ~2⁻³² , đủ an toàn cả khi duyệt hàng trăm nghìn tổ hợp.
+const STOP_MARGIN = 4;
+
 /* ---------- step 5: per-tile placement candidates ---------- */
 export function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance = 0 } = {}) {
   const out = [];
@@ -198,11 +203,22 @@ export function solve(tiles, opts = {}) {
     if (lossy) log("  Nâng trần số lời giải xét — không gian ứng viên khi nới lỏng lớn hơn nhiều, cần duyệt sâu hơn mới chắc chắn tìm ra đáp án đúng.");
     if (opts.onStage) opts.onStage({ phase: "geometry", W: geo.W, moduleSize, total: geo.total });
 
+    // ở chế độ chịu lỗi có thể phải thử nhiều phương án hình học, nên hạn giờ là
+    // ngân sách chung cho cả lượt chứ không phải cho từng phương án
+    const budgetMs = opts.timeoutMs > 0 ? opts.timeoutMs : 0;
+    const deadline = budgetMs ? Date.now() + budgetMs : 0;
+
     const seamNote = [];
     const tried = [];
+    let fallback = null;   // phương án ghép kín được nhưng chưa giải mã được, giữ lại phòng khi không còn gì hơn
     for (const opt of geo.options) {
+      if (lossy && deadline && Date.now() >= deadline) {
+        log("Hết hạn giờ chung, dừng thử thêm phương án hình học.", "err");
+        break;
+      }
       log(`Thử QR version ${opt.version} (${opt.size} module) + viền trắng ${opt.quiet} module`
         + (lossy ? ` — các mảnh phủ ${(opt.coverage * 100).toFixed(1)}% ảnh ${opt.W}×${opt.W} px` : ""));
+      if (lossy && opts.onStage) opts.onStage({ phase: "geometry", W: opt.W, moduleSize, total: opt.total });
       const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
       const offsets = candidateOffsets(tiles, opt.W, { lossy });
       if (!seamNote.length) seamNote.push(offsets.filter(o => o > 0 && o % moduleSize === 0).length);
@@ -233,15 +249,18 @@ export function solve(tiles, opts = {}) {
         built.push(item);
         if (item.errors === 0 && item.erasures === 0) return "stop";
         // ở chế độ chịu lỗi thì gần như luôn có ô phải đoán, nên tiêu chí trên không bao giờ
-        // kích hoạt. Một lời giải không phải sửa ô nào và vẫn còn dư để kiểm chứng đã là câu
-        // trả lời — không cần duyệt tiếp hàng nghìn cách ghép khác.
-        if (lossy && item.errors === 0 && item.margin > 0) return "stop";
+        // kích hoạt. Cần còn ít nhất STOP_MARGIN ký hiệu dư chưa dùng mới dám dừng sớm —
+        // ít hơn thì khả năng một bản ghép SAI vẫn trùng khớp ngẫu nhiên không đủ nhỏ.
+        if (lossy && item.errors === 0 && item.margin >= STOP_MARGIN) return "stop";
       };
       const res = search(cands, opt.W, moduleSize, Object.assign({}, opts, {
         trace, onSolution, onStage: opts.onStage,
         maxSkip: lossy ? (opts.maxSkip || 0) : 0,
         minCoverage: lossy ? minCoverage : 0,
-        maxSolutions: lossy ? Math.max(opts.maxSolutions || 2000, 200000) : opts.maxSolutions
+        // không gian nới lỏng lớn hơn hẳn nên cần trần cao hơn, nhưng vẫn theo tỉ lệ
+        // với con số người dùng đặt chứ không ghi đè nó
+        maxSolutions: lossy ? Math.max(1, opts.maxSolutions || 2000) * 100 : opts.maxSolutions,
+        timeoutMs: lossy && deadline ? Math.max(1000, deadline - Date.now()) : opts.timeoutMs
       }));
       log(`  Duyệt ${res.nodes} nhánh, quay lui ${res.backtracks} lần → ${built.length} lời giải khác nhau`
         + (res.timedOut ? " (hết thời gian cho phép)" : ""));
@@ -253,10 +272,19 @@ export function solve(tiles, opts = {}) {
       log(`  ${built.length} lời giải khác nhau; ${readable} giải mã được, ${clean} chắc chắn đúng`);
       const usable = built.filter(b => b.decoded !== null);
       if (usable.length) { built.length = 0; built.push(...usable); }
-      return { moduleSize, W: opt.W, alignedOffsets: seamNote[0], version: opt.version, quiet: opt.quiet,
+      const result = { moduleSize, W: opt.W, alignedOffsets: seamNote[0], version: opt.version, quiet: opt.quiet,
                size: opt.size, results: built, nodes: res.nodes, backtracks: res.backtracks,
                exhausted: res.exhausted, timedOut: res.timedOut, trace, candCounts, lossy };
+      if (lossy && !usable.length) {
+        // ghép kín được nhưng không đọc ra chữ nào — nhớ lại rồi thử tiếp phương án khác
+        if (!fallback) fallback = result;
+        tried.push({ opt, reason: "ghép được nhưng không giải mã được" });
+        continue;
+      }
+      return result;
     }
+    // không phương án nào giải mã được; trả về cái ghép kín được đầu tiên còn hơn không
+    if (fallback) return fallback;
     throw new Error("Không ghép được. " + tried.map(t => `v${t.opt.version}/q${t.opt.quiet}: ${t.reason}`).join("; "));
   };
 

@@ -110,5 +110,15 @@ for (const ec of ['Q', 'H']) {
   console.log(`  vừa thiếu vừa thừa: ${b && b.decoded === p.text ? 'giải được' : 'chưa giải được'}`);
 }
 
+/* ---- 5. hạn giờ phải là ngân sách chung, không phải cấp lại cho từng phương án ---- */
+{
+  const p = buildTiles('HAN-GIO-CHUNG', 'H', 3, 3, 3);
+  const t0 = Date.now();
+  try { L.solve(p.tiles.slice(0, 7), { lossy: true, maxSkip: 1, timeoutMs: 3000 }); } catch (e) { /* không giải được cũng được */ }
+  const dt = Date.now() - t0;
+  // cho dư dả gấp ba để không phụ thuộc tốc độ máy, nhưng vẫn bắt được lỗi nhân 24 lần
+  check(dt < 3000 * 3, `hạn giờ chung: đặt 3s thì phải xong dưới 9s (thực tế ${dt}ms)`);
+}
+
 console.log(`Chịu lỗi đầu-cuối: ${pass} đạt, ${fail} hỏng`);
 process.exit(fail ? 1 : 0);
