@@ -112,12 +112,20 @@ for (const ec of ['Q', 'H']) {
 
 /* ---- 5. hạn giờ phải là ngân sách chung, không phải cấp lại cho từng phương án ---- */
 {
-  const p = buildTiles('HAN-GIO-CHUNG', 'H', 3, 3, 3);
+  // Bài khó có chủ ý: lưới 4×4, cỡ module 2 px, giấu 3 mảnh và cho phép bỏ thêm 2.
+  // Không gian tìm kiếm đủ lớn để một lượt search() không thể xong trong 400 ms,
+  // nên nhiều phương án hình học liên tiếp đều sẽ chạm trần — đúng tình huống mà
+  // lỗi "cấp lại nguyên hạn giờ cho từng phương án" bộc lộ.
+  const p = buildTiles('NGAN-SACH-THOI-GIAN-CHUNG-CAN-BAI-DU-KHO', 'H', 2, 4, 4);
+  const budget = 400;
   const t0 = Date.now();
-  try { L.solve(p.tiles.slice(0, 7), { lossy: true, maxSkip: 1, timeoutMs: 3000 }); } catch (e) { /* không giải được cũng được */ }
+  try { L.solve(p.tiles.slice(0, 13), { lossy: true, maxSkip: 2, timeoutMs: budget }); }
+  catch (e) { /* giải được hay không đều được, ta chỉ đo thời gian */ }
   const dt = Date.now() - t0;
-  // cho dư dả gấp ba để không phụ thuộc tốc độ máy, nhưng vẫn bắt được lỗi nhân 24 lần
-  check(dt < 3000 * 3, `hạn giờ chung: đặt 3s thì phải xong dưới 9s (thực tế ${dt}ms)`);
+  // Bản đúng: một ngân sách chung cộng phần dôi của lượt cuối, tối đa cỡ 2 lần hạn.
+  // Bản lỗi: mỗi phương án được cấp lại nguyên 400 ms, với hàng chục phương án thì
+  // tổng vượt xa ngưỡng này.
+  check(dt < budget * 4, `hạn giờ chung: đặt ${budget}ms thì phải xong dưới ${budget * 4}ms (thực tế ${dt}ms)`);
 }
 
 console.log(`Chịu lỗi đầu-cuối: ${pass} đạt, ${fail} hỏng`);
