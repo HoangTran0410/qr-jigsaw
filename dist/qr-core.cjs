@@ -142,14 +142,20 @@ function detectGeometry(tiles, moduleSize, preferQuiet, opts = {}) {
       if (W < maxDim) continue;                    // có mảnh không nhét vừa
       if (area - skipSlack > W * W) continue;       // trừ phần mảnh thừa được phép bỏ, phần còn lại phải nhét vừa
       if (area < minCoverage * W * W) continue;    // thiếu quá nhiều thì có ghép cũng vô nghĩa
-      options.push({ version: v, quiet: q, size, W, total,
-                     coverage: area / (W * W), fit: Math.abs(W * W - area) });
+      // vì được phép bỏ tới maxSkip mảnh, diện tích thật sự nằm đâu đó trong khoảng
+      // [area − skipSlack, area] — fit là khoảng cách tới cả khoảng đó, không phải tới
+      // riêng điểm area, kẻo mảnh thừa thổi phồng diện tích rồi đẩy cỡ ảnh đúng xuống dưới
+      const s = W * W;
+      options.push({ version: v, quiet: q, size, W, total, coverage: area / s,
+                     fit: s > area ? s - area : (s < area - skipSlack ? area - skipSlack - s : 0) });
     }
   }
   if (!options.length)
     throw new Error(`Không có cỡ ảnh QR nào chứa vừa ${area} px mảnh với cỡ module ${moduleSize} px.`);
-  // khít nhất trước — dùng khoảng cách hai chiều để mảnh thừa không đẩy cỡ ảnh nhỏ lên đầu
-  options.sort((a, b) => (a.fit - b.fit) || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
+  // khít nhất trước; đồng hạng thì cỡ nhỏ trước — cỡ quá nhỏ bị loại rất nhanh (mảnh
+  // không nhét vừa), còn cỡ quá to thì search phải cày hàng triệu nhánh mới bác bỏ được
+  options.sort((a, b) => (a.fit - b.fit) || (a.W - b.W)
+    || (Math.abs(a.quiet - pref) - Math.abs(b.quiet - pref)));
   if (options.length > maxCandidates) options.length = maxCandidates;
   return { W: options[0].W, total: options[0].total, options };
 }
@@ -852,8 +858,23 @@ function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance 
   for (const tile of tiles) {
     const list = [];
     const tMax = allowMirror ? 8 : 4;
+    // mảnh đối xứng: nhiều phép biến đổi cho ra cùng một ảnh — chỉ giữ một bản,
+    // không thì mỗi cách ghép bị đếm trùng theo cấp số nhân giữa các mảnh và
+    // trần maxSolutions bị nuốt sạch trước khi search tới được thế xếp đúng
+    const variants = [];
     for (let t = 0; t < tMax; t++) {
       const v = applyTransform(tile.bits, tile.w, tile.h, t);
+      let dup = false;
+      for (const o of variants) {
+        if (o.w !== v.w || o.h !== v.h) continue;
+        let same = true;
+        for (let i = 0; i < v.bits.length; i++) if (v.bits[i] !== o.bits[i]) { same = false; break; }
+        if (same) { dup = true; break; }
+      }
+      if (!dup) variants.push({ t, w: v.w, h: v.h, bits: v.bits });
+    }
+    for (const v of variants) {
+      const t = v.t;
       const allow = Math.floor(tolerance * v.w * v.h);
       const mSize = tpl.moduleSize;
       const phX = latticePhase(v.bits, v.w, v.h, mSize, 1);
@@ -888,7 +909,7 @@ function findCandidates(tiles, tpl, W, offsets, { allowMirror = true, tolerance 
 /* ---------- step 6: exact cover + module-uniformity search ---------- */
 function search(cands, W, moduleSize, opts = {}) {
   const { maxSolutions = 2000, maxNodes = 20000000, timeoutMs = 20000, trace = null, traceCap = 6000,
-          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0 } = opts;
+          onSolution = null, onStage = null, maxSkip = 0, minCoverage = 0, tplMod = null } = opts;
   const deadline = Date.now() + (timeoutMs > 0 ? timeoutMs : 1e9);
   const modsPerSide = W / moduleSize;
   const modVal = new Int8Array(modsPerSide * modsPerSide).fill(-1);
@@ -962,14 +983,30 @@ function search(cands, W, moduleSize, opts = {}) {
       if (skipsUsed >= maxSkip) return;
       bestList = [];        // không đặt được ở đâu cả, chỉ còn nước bỏ qua
     }
+    // vị trí "vô thông tin": chỉ xác nhận lại các module khuôn đã biết (mảnh trắng
+    // nằm gọn trong vùng lặng chẳng hạn). Mọi vị trí như thế cho ra cùng một bản ghép
+    // module, nên khi một vị trí như vậy đã dẫn tới lời giải thì các vị trí "vô thông
+    // tin" còn lại của cùng mảnh chỉ đẻ thêm bản trùng — bỏ, không thì tích tổ hợp của
+    // các mảnh trắng trôi nổi nuốt sạch trần lời giải trước khi tới thế xếp đúng. Nhưng
+    // nếu nhánh đại diện bế tắc (có thể do chắn chỗ mảnh khác) thì vẫn thử vị trí kế.
+    // Chỉ chế độ chịu lỗi (tplMod chỉ được truyền khi đó): đường chặt phải duyệt đủ.
+    let nullProductive = false;
     for (const c of bestList) {
       const undo = commit(c);
       if (!undo) { rec({ k: "clash", i: pick, t: c.t, x: c.x, y: c.y, d: depth }); continue; }
+      let isNull = false;
+      if (tplMod) {
+        isNull = true;
+        for (const mi of undo) if (tplMod[mi] !== modVal[mi]) { isNull = false; break; }
+        if (isNull && nullProductive) { for (const u of undo) modVal[u] = -1; continue; }
+      }
+      const solsBefore = solutions.length;
       placed[pick] = c; rects.push(c);
       rec({ k: "put", i: pick, t: c.t, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
       recurse(depth + 1);
       rects.pop(); placed[pick] = null;
       for (const u of undo) modVal[u] = -1;
+      if (isNull && solutions.length > solsBefore) nullProductive = true;
       if (stop || solutions.length >= maxSolutions || nodes > maxNodes) return;
       backtracks++;
       rec({ k: "back", i: pick, x: c.x, y: c.y, w: c.w, h: c.h, d: depth });
@@ -1045,6 +1082,16 @@ function solve(tiles, opts = {}) {
         + (lossy ? ` — các mảnh phủ ${(opt.coverage * 100).toFixed(1)}% ảnh ${opt.W}×${opt.W} px` : ""));
       if (lossy && opts.onStage) opts.onStage({ phase: "geometry", W: opt.W, moduleSize, total: opt.total });
       const tpl = buildTemplate(opt.version, opt.quiet, moduleSize);
+      // khuôn ở mức module cho phép cắt tỉa "vị trí vô thông tin" trong search (chỉ lossy)
+      let tplMod = null;
+      if (lossy) {
+        const mps = opt.W / moduleSize, half = (moduleSize / 2) | 0;
+        tplMod = new Int8Array(mps * mps).fill(-1);
+        for (let r = 0; r < mps; r++) for (let c = 0; c < mps; c++) {
+          const i = (r * moduleSize + half) * opt.W + c * moduleSize + half;
+          if (tpl.mskPix[i]) tplMod[r * mps + c] = tpl.tplPix[i];
+        }
+      }
       const offsets = candidateOffsets(tiles, opt.W, { lossy });
       if (!seamNote.length) seamNote.push(offsets.filter(o => o > 0 && o % moduleSize === 0).length);
       log(`  ${offsets.length} vị trí cắt khả dĩ, khuôn cố định phủ ${(tpl.knownRatio * 100).toFixed(1)}% ảnh`);
@@ -1082,7 +1129,7 @@ function solve(tiles, opts = {}) {
         if (lossy && item.errors === 0 && item.margin >= STOP_MARGIN) return "stop";
       };
       const res = search(cands, opt.W, moduleSize, Object.assign({}, opts, {
-        trace, onSolution, onStage: opts.onStage,
+        trace, onSolution, onStage: opts.onStage, tplMod,
         maxSkip: lossy ? (opts.maxSkip || 0) : 0,
         minCoverage: lossy ? minCoverage : 0,
         // không gian nới lỏng lớn hơn hẳn nên cần trần cao hơn, nhưng vẫn theo tỉ lệ
@@ -1127,4 +1174,4 @@ function solve(tiles, opts = {}) {
 }
 
 
-module.exports = { solve, makeQR, decodeQR, rsDecodeBlock, applyTransform, buildTemplate, readFormat, formatCodeword, TRANSFORM_NAMES, detectGeometry, candidateOffsets, findCandidates, search, assemble };
+module.exports = { solve, STOP_MARGIN, makeQR, decodeQR, rsDecodeBlock, applyTransform, buildTemplate, readFormat, formatCodeword, TRANSFORM_NAMES, detectGeometry, candidateOffsets, findCandidates, search, assemble };
